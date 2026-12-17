@@ -1,0 +1,397 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ReferenceLine,
+  ReferenceArea,
+} from 'recharts';
+import { HelpCircle, Maximize2, Search, SlidersHorizontal, CheckCircle2, Target } from 'lucide-react';
+import { buildRpmComparisonSeries, generateDynamicInsight } from '../utils/chartHelpers.js';
+
+// Exact Excel report order & column keys from Power -> Atmospheric Press (20 parameters)
+const REPORT_ORDER_KEYS = [
+  'power',
+  'correctedPower',
+  'torque',
+  'correctedTorque',
+  'bsfc',
+  'fuelRate',
+  'waterTempIn',
+  'waterTempOut',
+  'oilTemp',
+  'oilPress',
+  'afr',
+  'inAirPress',
+  'inAirTemp',
+  'exGasTemp',
+  'backPress',
+  'tdTemp',
+  'twTemp',
+  'fuelPress',
+  'crankPress',
+  'atmPress',
+];
+
+function getTargetBadgeForParam(key, targetSpec) {
+  if (!targetSpec) return null;
+  if (key === 'power' || key === 'correctedPower') {
+    return `Target >${targetSpec.powerLowerBand} kW (${targetSpec.powerBandMinRpm}–${targetSpec.powerBandMaxRpm})`;
+  }
+  if (key === 'torque' || key === 'correctedTorque') {
+    return `Target >${targetSpec.torqueLowerBand} Nm (${targetSpec.torqueBandMinRpm}–${targetSpec.torqueBandMaxRpm})`;
+  }
+  if (key === 'exGasTemp') {
+    return 'Limit <890 °C';
+  }
+  return null;
+}
+
+function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, targetSpec, onExpand }) {
+  const [showHelp, setShowHelp] = useState(false);
+
+  const { data, seriesMeta } = useMemo(
+    () => buildRpmComparisonSeries(reports, param.key),
+    [reports, param.key]
+  );
+
+  const insight = useMemo(
+    () => (showHelp ? generateDynamicInsight(reports, param) : ''),
+    [showHelp, reports, param]
+  );
+
+  const gridStroke = isDark ? '#1e293b' : '#f1f5f9';
+  const tickFill = isDark ? '#94a3b8' : '#64748b';
+  const meanStroke = isDark ? '#f8fafc' : '#0f172a';
+  const targetBadge = showSpec ? getTargetBadgeForParam(param.key, targetSpec) : null;
+
+  const isPowerChart = param.key === 'power' || param.key === 'correctedPower';
+  const isTorqueChart = param.key === 'torque' || param.key === 'correctedTorque';
+
+  return (
+    <div
+      style={{ animationDelay: `${Math.min(index * 35, 350)}ms` }}
+      className="card-3d animate-fade-up flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-100 font-mono text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            {index + 1}
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {param.category}
+              </span>
+              {targetBadge && (
+                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
+                  {targetBadge}
+                </span>
+              )}
+            </div>
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+              RPM vs {param.label}{' '}
+              {param.unit && param.unit !== '#' && (
+                <span className="font-normal text-slate-500 dark:text-slate-400">({param.unit})</span>
+              )}
+            </h4>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setShowHelp((v) => !v)}
+            title="Understand this graph"
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+              showHelp
+                ? 'bg-[#0072CE] text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-[#0072CE] dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60'
+            }`}
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>?</span>
+          </button>
+          <button
+            onClick={() => onExpand(param.key)}
+            title="Open full-screen view"
+            className="rounded-lg bg-slate-100 p-1.5 text-slate-500 transition hover:bg-blue-50 hover:text-[#0072CE] dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {showHelp && (
+        <div className="mt-2.5 space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs dark:border-blue-900/60 dark:bg-blue-950/40">
+          <p className="font-medium text-slate-800 dark:text-slate-200">{param.explanation}</p>
+          <p className="text-slate-600 dark:text-slate-400">
+            <strong className="text-[#0072CE] dark:text-blue-300">Healthy sign:</strong> {param.healthyBehavior}
+          </p>
+          <p className="text-slate-800 dark:text-blue-200">
+            <strong>Live reading:</strong> {insight}
+          </p>
+        </div>
+      )}
+
+      <div className="mt-3 h-[230px] w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 10, right: 12, left: -8, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+            <XAxis dataKey="rpm" type="number" domain={[1200, 6700]} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
+            <YAxis tick={{ fontSize: 10, fill: tickFill }} domain={['auto', 'auto']} width={52} />
+            <Tooltip
+              contentStyle={{
+                borderRadius: '12px',
+                fontSize: '11px',
+                backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                borderColor: isDark ? '#334155' : '#e2e8f0',
+                color: isDark ? '#f8fafc' : '#0f172a',
+              }}
+            />
+            <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '4px' }} />
+
+            {showSpec && targetSpec && isPowerChart && (
+              <>
+                <ReferenceArea
+                  x1={targetSpec.powerBandMinRpm}
+                  x2={targetSpec.powerBandMaxRpm}
+                  y1={targetSpec.powerLowerBand}
+                  y2={targetSpec.powerUpperBand}
+                  fill="#10b981"
+                  fillOpacity={0.14}
+                  stroke="#10b981"
+                  strokeDasharray="3 3"
+                />
+                <ReferenceLine
+                  y={targetSpec.powerLowerBand}
+                  stroke="#10b981"
+                  strokeDasharray="5 4"
+                  strokeWidth={1.5}
+                  label={{
+                    value: `Target >${targetSpec.powerLowerBand} kW`,
+                    position: 'insideTopLeft',
+                    fontSize: 10,
+                    fill: '#10b981',
+                  }}
+                />
+              </>
+            )}
+
+            {showSpec && targetSpec && isTorqueChart && (
+              <>
+                <ReferenceArea
+                  x1={targetSpec.torqueBandMinRpm}
+                  x2={targetSpec.torqueBandMaxRpm}
+                  y1={targetSpec.torqueLowerBand}
+                  y2={targetSpec.torqueUpperBand}
+                  fill="#8b5cf6"
+                  fillOpacity={0.13}
+                  stroke="#8b5cf6"
+                  strokeDasharray="3 3"
+                />
+                <ReferenceLine
+                  y={targetSpec.torqueLowerBand}
+                  stroke="#8b5cf6"
+                  strokeDasharray="5 4"
+                  strokeWidth={1.5}
+                  label={{
+                    value: `Target >${targetSpec.torqueLowerBand} Nm`,
+                    position: 'insideTopLeft',
+                    fontSize: 10,
+                    fill: '#8b5cf6',
+                  }}
+                />
+              </>
+            )}
+
+            {showSpec && param.key === 'exGasTemp' && (
+              <ReferenceLine
+                y={890}
+                stroke="#dc2626"
+                strokeDasharray="4 4"
+                label={{ value: 'Limit 890 °C', position: 'insideTopLeft', fontSize: 10, fill: '#ef4444' }}
+              />
+            )}
+
+            {seriesMeta.map((s) => (
+              <Line
+                key={s.key}
+                type="monotone"
+                dataKey={s.key}
+                name={s.label}
+                stroke={s.color}
+                strokeWidth={2}
+                dot={{ r: 2 }}
+                activeDot={{ r: 4 }}
+                connectNulls
+                isAnimationActive={true}
+                animationDuration={650}
+              />
+            ))}
+
+            {showMean && seriesMeta.length > 1 && (
+              <Line
+                type="monotone"
+                dataKey="_mean"
+                name="Mean"
+                stroke={meanStroke}
+                strokeWidth={2}
+                strokeDasharray="5 3"
+                dot={false}
+                connectNulls
+              />
+            )}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+export default function AllParametersGrid({
+  reports,
+  parameters,
+  onSelectParam,
+  isDark,
+  selectedMachineLabel,
+  targetSpec,
+  onOpenTargets,
+}) {
+  const [category, setCategory] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [showMean, setShowMean] = useState(false);
+  const [showSpec, setShowSpec] = useState(true);
+
+  const paramMap = useMemo(
+    () => new Map(parameters.map((p) => [p.key, p])),
+    [parameters]
+  );
+
+  const orderedParams = useMemo(
+    () => REPORT_ORDER_KEYS.map((k) => paramMap.get(k)).filter(Boolean),
+    [paramMap]
+  );
+
+  const categories = useMemo(() => {
+    const cats = new Set(orderedParams.map((p) => p.category));
+    return ['ALL', ...Array.from(cats)];
+  }, [orderedParams]);
+
+  const visibleParams = useMemo(() => {
+    return orderedParams.filter((p) => {
+      if (category !== 'ALL' && p.category !== category) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        return (
+          p.label.toLowerCase().includes(q) ||
+          p.shortLabel.toLowerCase().includes(q) ||
+          p.key.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [orderedParams, category, search]);
+
+  if (!reports.length) {
+    return (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+        No weekly reports found for this filter.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setCategory(cat)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                category === cat
+                  ? 'bg-[#0072CE] text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              {cat === 'ALL' ? `All (${orderedParams.length})` : cat}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter parameter..."
+              className="w-40 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+
+          <button
+            onClick={() => setShowMean((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+              showMean
+                ? 'border-slate-800 bg-slate-800 text-white dark:border-slate-200 dark:bg-slate-100 dark:text-slate-900'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Mean
+          </button>
+
+          <button
+            onClick={() => setShowSpec((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+              showSpec
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            Target Lines
+          </button>
+
+          <button
+            onClick={onOpenTargets}
+            className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#0072CE] transition hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+          >
+            <Target className="h-3.5 w-3.5" />
+            Code {targetSpec?.engineCode || '202'} Targets
+          </button>
+        </div>
+      </div>
+
+      <p className="px-1 text-xs text-slate-500 dark:text-slate-400">
+        Comparing <strong>{reports.length}</strong> weekly run(s) for{' '}
+        <strong>{selectedMachineLabel}</strong> (Code <strong>{targetSpec?.engineCode || '202'}</strong>: Power target{' '}
+        <strong>&gt;{targetSpec?.powerLowerBand} kW</strong> @ {targetSpec?.powerBandMinRpm}–{targetSpec?.powerBandMaxRpm} RPM, Torque target{' '}
+        <strong>&gt;{targetSpec?.torqueLowerBand} N·m</strong> @ {targetSpec?.torqueBandMinRpm}–{targetSpec?.torqueBandMaxRpm} RPM).
+      </p>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {visibleParams.map((param, idx) => (
+          <ComparisonCard
+            key={param.key}
+            index={idx}
+            reports={reports}
+            param={param}
+            isDark={isDark}
+            showMean={showMean}
+            showSpec={showSpec}
+            targetSpec={targetSpec}
+            onExpand={onSelectParam}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}

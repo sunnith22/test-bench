@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.mongo-data/
+server/data/
+4.testing report/
+*.xlsx
+*.xls
+*.csv
+*.log
