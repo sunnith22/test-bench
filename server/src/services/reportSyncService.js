@@ -1,8 +1,13 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import chokidar from 'chokidar';
 import { parseTestReportFile } from './excelParser.js';
 import { reportRepository } from './reportRepository.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '../../..');
 
 const SUPPORTED_EXTS = new Set(['.xlsx', '.xls', '.csv']);
 
@@ -21,10 +26,13 @@ let watcher = null;
 let syncDebounceTimer = null;
 
 export function getMountedDirPath() {
-  const configured = process.env.MOUNTED_REPORT_DIR || '../4.testing report';
+  const configured = process.env.MOUNTED_REPORT_DIR;
+  if (!configured) {
+    throw new Error('MOUNTED_REPORT_DIR must be defined in .env');
+  }
   return path.isAbsolute(configured)
     ? configured
-    : path.resolve(process.cwd(), configured);
+    : path.resolve(PROJECT_ROOT, configured);
 }
 
 export function getSyncStatus() {

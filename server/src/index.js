@@ -8,15 +8,26 @@ import { connectDB } from './config/db.js';
 import reportRoutes from './routes/reportRoutes.js';
 import { syncMountedFolder, startFolderWatcher } from './services/reportSyncService.js';
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const ROOT_ENV_PATH = path.resolve(__dirname, '../../.env');
+
+dotenv.config({ path: ROOT_ENV_PATH });
+
+function getRequiredEnv(name) {
+  const val = process.env[name];
+  if (!val) {
+    throw new Error(`Missing required environment variable "${name}" in ${ROOT_ENV_PATH}`);
+  }
+  return val;
+}
+
+const PORT = Number(getRequiredEnv('PORT'));
+const MONGO_URI =
+  process.env.MONGO_URI ||
+  `mongodb://${getRequiredEnv('MONGO_HOST')}:${getRequiredEnv('MONGO_PORT')}/${getRequiredEnv('MONGO_DB')}`;
 
 const app = express();
-const PORT = Number(process.env.PORT || 5000);
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/tnga_test_bench';
-
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 

@@ -31,11 +31,17 @@ Full-stack MERN (**MongoDB, Express.js, React, Node.js**) application that inges
    ```bash
    node server/src/scripts/generateSampleMountedData.js
    ```
-3. **Configure your mounted folder path in `server/.env`:**
+3. **Configure your ports & mounted folder path in the root `.env` (copy from `.env.example`):**
    ```env
    PORT=5000
+   MONGO_HOST=127.0.0.1
+   MONGO_PORT=27017
+   MONGO_DB=tnga_test_bench
    MONGO_URI=mongodb://127.0.0.1:27017/tnga_test_bench
-   MOUNTED_REPORT_DIR=../4.testing report
+   CLIENT_PORT=5173
+   CLIENT_PREVIEW_PORT=4173
+   API_PROXY_TARGET=http://localhost:5000
+   MOUNTED_REPORT_DIR=./4.testing report
    AUTO_WATCH=true
    ```
 4. **Start Backend & Frontend (two terminals):**
