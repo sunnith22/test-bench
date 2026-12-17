@@ -70,6 +70,17 @@ function collectExcelFilesRecursively(dirPath, results = []) {
   return results;
 }
 
+function ensureMountedDirReadable(mountedDir) {
+  if (fs.existsSync(mountedDir)) return true;
+  try {
+    fs.mkdirSync(mountedDir, { recursive: true });
+    return true;
+  } catch (err) {
+    console.warn(`[Sync] Mounted directory not accessible (${mountedDir}): ${err.message}`);
+    return false;
+  }
+}
+
 export async function syncMountedFolder(options = {}) {
   const { force = false } = options;
   const mountedDir = getMountedDirPath();
@@ -87,8 +98,15 @@ export async function syncMountedFolder(options = {}) {
   let skippedUnchangedCount = 0;
 
   try {
-    if (!fs.existsSync(mountedDir)) {
-      fs.mkdirSync(mountedDir, { recursive: true });
+    if (!ensureMountedDirReadable(mountedDir)) {
+      const dbTotalReports = await reportRepository.countAll();
+      syncState = {
+        ...syncState,
+        isSyncing: false,
+        dbTotalReports,
+        errors: [{ file: mountedDir, error: `Mounted folder not accessible: ${mountedDir}` }],
+      };
+      return syncState;
     }
 
     const existingMetaMap = force ? new Map() : await reportRepository.findFileMetaMap();
@@ -190,8 +208,9 @@ export function startScheduledSync() {
 export function startFolderWatcher() {
   if (process.env.AUTO_WATCH === 'false') return;
   const mountedDir = getMountedDirPath();
-  if (!fs.existsSync(mountedDir)) {
-    fs.mkdirSync(mountedDir, { recursive: true });
+  if (!ensureMountedDirReadable(mountedDir)) {
+    syncState.watching = false;
+    return;
   }
 
   if (watcher) {

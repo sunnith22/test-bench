@@ -33,30 +33,32 @@ Full-stack MERN (**MongoDB, Express.js, React, Node.js**) application that inges
    ```
 3. **Configure your ports & mounted folder path in the root `.env` (copy from `.env.example`):**
    ```env
-   PORT=5000
-   MONGO_HOST=127.0.0.1
+   HOST=0.0.0.0
+   PORT=8150
+   MONGO_HOST=10.82.126.73
    MONGO_PORT=27017
-   MONGO_DB=tnga_test_bench
-   MONGO_URI=mongodb://127.0.0.1:27017/tnga_test_bench
-   CLIENT_PORT=5173
-   CLIENT_PREVIEW_PORT=4173
-   API_PROXY_TARGET=http://localhost:5000
-   MOUNTED_REPORT_DIR=./4.testing report
+   MONGO_DB=test_bench_data
+   MONGO_URI=mongodb://10.82.126.73:27017/test_bench_data
+   CLIENT_PORT=3031
+   CLIENT_PREVIEW_PORT=3060
+   API_PROXY_TARGET=http://server_ip:8150
+   MOUNTED_REPORT_DIR=/mnt/testbench_data
    SYNC_INTERVAL_HOURS=4
    PRUNE_MISSING_FILES=false
    AUTO_WATCH=true
    VITE_DASHBOARD_REFRESH_MS=60000
    ```
+   > Replace `server_ip` in `API_PROXY_TARGET` with your actual server IP (or `127.0.0.1` when running client and server on the same host).
    - On startup, all historical/existing Excel files in `MOUNTED_REPORT_DIR` (including nested subfolders inside each machine directory) are ingested into MongoDB (`TestReport` & `EngineCodeTarget` collections).
    - Scheduled sync runs automatically every **4 hours** (`SYNC_INTERVAL_HOURS=4`) to ingest new/updated Excel files into MongoDB while preserving historical records (`PRUNE_MISSING_FILES=false`).
    - The React dashboard automatically refreshes from MongoDB every 60 seconds (`VITE_DASHBOARD_REFRESH_MS=60000`).
-4. **Start Backend & Frontend (two terminals):**
-   ```bash
-   npm run dev:server
-   npm run dev:client
-   ```
-   Or build the React app and serve everything from Express on port 5000:
+4. **Start Backend & Frontend:**
    ```bash
    npm run build:client
    npm start
+   ```
+   Or run backend (`:8150`) and Vite dev/preview (`:3031` / `:3060`) separately:
+   ```bash
+   npm run dev:server
+   npm run dev:client
    ```

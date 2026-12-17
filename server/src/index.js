@@ -27,6 +27,7 @@ function getRequiredEnv(name) {
   return val;
 }
 
+const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number(getRequiredEnv('PORT'));
 const MONGO_URI =
   process.env.MONGO_URI ||
@@ -58,8 +59,8 @@ async function bootstrap() {
   startScheduledSync();
   startFolderWatcher();
 
-  app.listen(PORT, () => {
-    console.log(`[Server] TNGA Test Bench MERN API running on http://localhost:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`[Server] TNGA Test Bench MERN API running on http://${HOST}:${PORT}`);
   });
 }
 

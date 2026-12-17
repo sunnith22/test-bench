@@ -24,20 +24,25 @@ export default defineConfig(({ mode }) => {
     throw new Error('Missing API_PROXY_TARGET or PORT in root .env');
   }
 
+  const proxyConfig = {
+    '/api': {
+      target: apiTarget,
+      changeOrigin: true,
+    },
+  };
+
   return {
     envDir: PROJECT_ROOT,
     plugins: [react(), tailwindcss()],
     server: {
+      host: true,
       port: clientPort,
-      proxy: {
-        '/api': {
-          target: apiTarget,
-          changeOrigin: true,
-        },
-      },
+      proxy: proxyConfig,
     },
     preview: {
+      host: true,
       port: previewPort,
+      proxy: proxyConfig,
     },
   };
 });
