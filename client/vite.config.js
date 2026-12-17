@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    envDir: PROJECT_ROOT,
     plugins: [react(), tailwindcss()],
     server: {
       port: clientPort,

@@ -14,6 +14,35 @@ export const reportRepository = {
     }
   },
 
+  async findFileMetaMap() {
+    const map = new Map();
+    if (getDbMode() === 'mongodb') {
+      const docs = await TestReport.find({}, { filePath: 1, fileModifiedAt: 1, fileSize: 1 }).lean();
+      docs.forEach((d) => {
+        map.set(d.filePath, {
+          fileModifiedAt: d.fileModifiedAt ? new Date(d.fileModifiedAt).getTime() : null,
+          fileSize: d.fileSize ?? null,
+        });
+      });
+      return map;
+    }
+
+    fallbackStore.getAll().forEach((d) => {
+      map.set(d.filePath, {
+        fileModifiedAt: d.fileModifiedAt ? new Date(d.fileModifiedAt).getTime() : null,
+        fileSize: d.fileSize ?? null,
+      });
+    });
+    return map;
+  },
+
+  async countAll() {
+    if (getDbMode() === 'mongodb') {
+      return TestReport.countDocuments();
+    }
+    return fallbackStore.getAll().length;
+  },
+
   async pruneMissingPaths(validPaths) {
     const validSet = new Set(validPaths);
     if (getDbMode() === 'mongodb') {

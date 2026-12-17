@@ -359,14 +359,18 @@ router.get('/parameters', (req, res) => {
   res.json(PARAMETER_CATALOG);
 });
 
-router.get('/targets', (req, res) => {
-  res.json(getAllEngineCodeTargets());
+router.get('/targets', async (req, res) => {
+  try {
+    res.json(await getAllEngineCodeTargets());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-router.put('/targets', (req, res) => {
+router.put('/targets', async (req, res) => {
   try {
-    const saved = upsertEngineCodeTarget(req.body);
-    res.json({ ok: true, target: saved, targets: getAllEngineCodeTargets() });
+    const saved = await upsertEngineCodeTarget(req.body);
+    res.json({ ok: true, target: saved, targets: await getAllEngineCodeTargets() });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

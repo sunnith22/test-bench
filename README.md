@@ -42,8 +42,14 @@ Full-stack MERN (**MongoDB, Express.js, React, Node.js**) application that inges
    CLIENT_PREVIEW_PORT=4173
    API_PROXY_TARGET=http://localhost:5000
    MOUNTED_REPORT_DIR=./4.testing report
+   SYNC_INTERVAL_HOURS=4
+   PRUNE_MISSING_FILES=false
    AUTO_WATCH=true
+   VITE_DASHBOARD_REFRESH_MS=60000
    ```
+   - On startup, all historical/existing Excel files in `MOUNTED_REPORT_DIR` (including nested subfolders inside each machine directory) are ingested into MongoDB (`TestReport` & `EngineCodeTarget` collections).
+   - Scheduled sync runs automatically every **4 hours** (`SYNC_INTERVAL_HOURS=4`) to ingest new/updated Excel files into MongoDB while preserving historical records (`PRUNE_MISSING_FILES=false`).
+   - The React dashboard automatically refreshes from MongoDB every 60 seconds (`VITE_DASHBOARD_REFRESH_MS=60000`).
 4. **Start Backend & Frontend (two terminals):**
    ```bash
    npm run dev:server

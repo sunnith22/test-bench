@@ -6,7 +6,12 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { connectDB } from './config/db.js';
 import reportRoutes from './routes/reportRoutes.js';
-import { syncMountedFolder, startFolderWatcher } from './services/reportSyncService.js';
+import {
+  syncMountedFolder,
+  startFolderWatcher,
+  startScheduledSync,
+} from './services/reportSyncService.js';
+import { ensureDefaultTargetsSeeded } from './config/engineCodeTargets.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,7 +53,9 @@ if (fs.existsSync(clientDistDir)) {
 
 async function bootstrap() {
   await connectDB(MONGO_URI);
+  await ensureDefaultTargetsSeeded();
   await syncMountedFolder();
+  startScheduledSync();
   startFolderWatcher();
 
   app.listen(PORT, () => {

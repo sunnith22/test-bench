@@ -618,6 +618,7 @@ export function parseTestReportFile(filePath, machineId) {
     fileName,
     filePath: path.resolve(filePath),
     fileModifiedAt: stat.mtime,
+    fileSize: stat.size,
     weekNumber,
     weekLabel: `W${String(weekNumber).padStart(2, '0')}`,
     year,

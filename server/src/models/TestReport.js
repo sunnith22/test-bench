@@ -39,6 +39,7 @@ const testReportSchema = new mongoose.Schema(
     fileName: { type: String, required: true },
     filePath: { type: String, required: true, unique: true },
     fileModifiedAt: { type: Date },
+    fileSize: { type: Number },
     weekNumber: { type: Number, required: true, index: true },
     weekLabel: { type: String, required: true },
     year: { type: Number, index: true },

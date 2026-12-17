@@ -88,6 +88,23 @@ export default function App() {
 
   useEffect(() => {
     loadAll();
+
+    const refreshMs = Number(import.meta.env.VITE_DASHBOARD_REFRESH_MS || 60000);
+    const timer = setInterval(() => {
+      loadAll();
+    }, refreshMs);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadAll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loadAll]);
 
   // Step 1: Machine scope
