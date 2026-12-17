@@ -53,15 +53,15 @@ if (fs.existsSync(clientDistDir)) {
 }
 
 async function bootstrap() {
+  app.listen(PORT, HOST, () => {
+    console.log(`[Server] TNGA Test Bench MERN API running on http://${HOST}:${PORT}`);
+  });
+
   await connectDB(MONGO_URI);
   await ensureDefaultTargetsSeeded();
   await syncMountedFolder();
   startScheduledSync();
   startFolderWatcher();
-
-  app.listen(PORT, HOST, () => {
-    console.log(`[Server] TNGA Test Bench MERN API running on http://${HOST}:${PORT}`);
-  });
 }
 
 bootstrap().catch((err) => {
