@@ -488,7 +488,8 @@ router.get('/', async (req, res) => {
 
 router.post('/sync', async (req, res) => {
   try {
-    const status = await syncMountedFolder();
+    const force = req.query.force === 'true' || req.body?.force === true;
+    const status = await syncMountedFolder({ force });
     res.json({ ok: true, sync: status });
   } catch (err) {
     res.status(500).json({ error: err.message });

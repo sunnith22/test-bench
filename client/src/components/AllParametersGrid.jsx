@@ -142,7 +142,7 @@ function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, tar
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 10, right: 12, left: -8, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-            <XAxis dataKey="rpm" type="number" domain={[1200, 6700]} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
+            <XAxis dataKey="rpm" type="number" domain={['dataMin', 'dataMax']} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
             <YAxis tick={{ fontSize: 10, fill: tickFill }} domain={['auto', 'auto']} width={52} />
             <Tooltip
               contentStyle={{

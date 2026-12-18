@@ -147,7 +147,7 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                 <XAxis
                   dataKey="rpm"
                   type="number"
-                  domain={[1200, 6700]}
+                  domain={['dataMin', 'dataMax']}
                   tickCount={12}
                   tick={{ fontSize: 11, fill: tickFill }}
                   label={{

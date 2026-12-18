@@ -9,7 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '../../..');
 
-const SUPPORTED_EXTS = new Set(['.xlsx', '.xls', '.csv']);
+const SUPPORTED_EXTS = new Set(['.xlsx', '.xlsm', '.xlsb', '.xls', '.csv']);
 
 let syncState = {
   mountedDir: '',
@@ -111,7 +111,18 @@ export async function syncMountedFolder(options = {}) {
 
     const existingMetaMap = force ? new Map() : await reportRepository.findFileMetaMap();
     const entries = fs.readdirSync(mountedDir, { withFileTypes: true });
-    const machineDirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.'));
+    const machineDirs = entries.filter((e) => {
+      if (e.name.startsWith('.')) return false;
+      if (e.isDirectory()) return true;
+      if (e.isSymbolicLink()) {
+        try {
+          return fs.statSync(path.join(mountedDir, e.name)).isDirectory();
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    });
 
     for (const dirEntry of machineDirs) {
       const machineId = dirEntry.name;
@@ -172,8 +183,11 @@ export async function syncMountedFolder(options = {}) {
     };
 
     console.log(
-      `[Sync] Scanned ${mountedDir}: ${newOrUpdatedCount} ingested/updated, ${skippedUnchangedCount} unchanged, ${dbTotalReports} total in DB across machines [${syncState.machines.join(', ')}]`
+      `[Sync] Scanned ${mountedDir}: ${validPaths.length} files found, ${newOrUpdatedCount} ingested/updated, ${skippedUnchangedCount} unchanged, ${errors.length} failed, ${dbTotalReports} total in DB across machines [${syncState.machines.join(', ')}]`
     );
+    if (errors.length > 0) {
+      console.warn('[Sync] Sample parse errors (first 10):', errors.slice(0, 10));
+    }
   } catch (err) {
     syncState.isSyncing = false;
     syncState.errors = [{ file: mountedDir, error: err.message }];

@@ -267,134 +267,115 @@ export default function App() {
         {/* Filter Bar: Machine, Year, Month, Engine Code, Engine No, Week, Parameter */}
         <section className="card-3d rounded-2xl border border-slate-200/90 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           {/* Row 1: Machine Folder + Year + Month + Engine Code + Engine No */}
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-12 md:items-end">
-            <div className="md:col-span-4">
-              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <Cpu className="h-3.5 w-3.5 text-[#0072CE]" />
                 Machine Folder
-              </div>
-              <div className="flex flex-wrap gap-1.5">
+              </label>
+              <select
+                value={selectedMachine}
+                onChange={(e) => {
+                  setSelectedMachine(e.target.value);
+                  resetAllFilters();
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="ALL">All Machines ({allReports.length})</option>
                 {machines.map((m) => (
-                  <button
-                    key={m.machineId}
-                    onClick={() => {
-                      setSelectedMachine(m.machineId);
-                      resetAllFilters();
-                    }}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                      selectedMachine === m.machineId
-                        ? 'bg-[#0072CE] text-white shadow-xs'
-                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    Machine {m.machineId}{' '}
-                    <span className="ml-0.5 opacity-75">({m.reportCount})</span>
-                  </button>
+                  <option key={m.machineId} value={m.machineId}>
+                    {m.machineId} ({m.reportCount})
+                  </option>
                 ))}
-                <button
-                  onClick={() => {
-                    setSelectedMachine('ALL');
-                    resetAllFilters();
-                  }}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                    selectedMachine === 'ALL'
-                      ? 'bg-[#0072CE] text-white shadow-xs'
-                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  All
-                </button>
-              </div>
+              </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:col-span-8">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Year
-                </label>
-                <select
-                  value={selectedYear}
-                  onChange={(e) => {
-                    setSelectedYear(e.target.value);
-                    setSelectedMonth('ALL');
-                    setSelectedEngineNo('ALL');
-                    setSelectedWeeks([]);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="ALL">All Years</option>
-                  {availableYears.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Year
+              </label>
+              <select
+                value={selectedYear}
+                onChange={(e) => {
+                  setSelectedYear(e.target.value);
+                  setSelectedMonth('ALL');
+                  setSelectedEngineNo('ALL');
+                  setSelectedWeeks([]);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="ALL">All Years</option>
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Month
-                </label>
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => {
-                    setSelectedMonth(e.target.value);
-                    setSelectedEngineNo('ALL');
-                    setSelectedWeeks([]);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="ALL">All Months</option>
-                  {availableMonths.map((m) => (
-                    <option key={m.monthNum} value={m.monthNum}>
-                      {m.monthName}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Month
+              </label>
+              <select
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value);
+                  setSelectedEngineNo('ALL');
+                  setSelectedWeeks([]);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="ALL">All Months</option>
+                {availableMonths.map((m) => (
+                  <option key={m.monthNum} value={m.monthNum}>
+                    {m.monthName}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Engine Code
-                </label>
-                <select
-                  value={selectedEngineCode}
-                  onChange={(e) => {
-                    setSelectedEngineCode(e.target.value);
-                    setSelectedEngineNo('ALL');
-                    setSelectedWeeks([]);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="ALL">All Engine Codes</option>
-                  {availableEngineCodes.map((code) => (
-                    <option key={code} value={code}>
-                      Code {code}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Engine Code
+              </label>
+              <select
+                value={selectedEngineCode}
+                onChange={(e) => {
+                  setSelectedEngineCode(e.target.value);
+                  setSelectedEngineNo('ALL');
+                  setSelectedWeeks([]);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="ALL">All Engine Codes</option>
+                {availableEngineCodes.map((code) => (
+                  <option key={code} value={code}>
+                    Code {code}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Engine No
-                </label>
-                <select
-                  value={selectedEngineNo}
-                  onChange={(e) => {
-                    setSelectedEngineNo(e.target.value);
-                    setSelectedWeeks([]);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  <option value="ALL">All Engine Nos</option>
-                  {availableEngineNos.map((no) => (
-                    <option key={no} value={no}>
-                      {no}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Engine No
+              </label>
+              <select
+                value={selectedEngineNo}
+                onChange={(e) => {
+                  setSelectedEngineNo(e.target.value);
+                  setSelectedWeeks([]);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="ALL">All Engine Nos</option>
+                {availableEngineNos.map((no) => (
+                  <option key={no} value={no}>
+                    {no}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

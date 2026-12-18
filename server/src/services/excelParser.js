@@ -31,7 +31,6 @@ function excelSerialToIsoDate(val) {
     val = parsedNum;
   }
   if (typeof val === 'number' && val > 20000 && val < 80000) {
-    // Excel epoch (1899-12-30)
     const utcDays = Math.floor(val - 25569);
     const utcValue = utcDays * 86400 * 1000;
     const date = new Date(utcValue);
@@ -43,7 +42,9 @@ function excelSerialToIsoDate(val) {
 }
 
 function parseWeekFromFilename(fileName) {
-  const match = fileName.match(/(?:^|[_-])W(\d{1,2})(?:[_.-]|$)/i) || fileName.match(/week[_\s-]?(\d{1,2})/i);
+  const match =
+    fileName.match(/(?:^|[_-\s])W(\d{1,2})(?:[_.\s-]|$)/i) ||
+    fileName.match(/week[_\s-]?(\d{1,2})/i);
   return match ? parseInt(match[1], 10) : null;
 }
 
@@ -58,13 +59,16 @@ function cleanStr(val) {
   return s === 'NA' || s === 'NaN' ? '' : s;
 }
 
+function normHeader(val) {
+  return cleanStr(val).toLowerCase().replace(/[\s\r\n]+/g, ' ').trim();
+}
+
 function findCellWithLabel(rows, labelRegex) {
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r] || [];
     for (let c = 0; c < row.length; c++) {
       const cell = cleanStr(row[c]);
       if (cell && labelRegex.test(cell)) {
-        // Return first non-empty cell to the right within 5 columns
         for (let offset = 1; offset <= 6; offset++) {
           const nextVal = cleanStr(row[c + offset]);
           if (nextVal) return nextVal;
@@ -75,12 +79,36 @@ function findCellWithLabel(rows, labelRegex) {
   return '';
 }
 
+function buildPoint(fields) {
+  const { rpm, power, fuelRate } = fields;
+  const fuelEnergyInputKw =
+    fuelRate !== null && fuelRate !== undefined
+      ? round(fuelRate * PETROL_LHV_KJ_PER_G, 2)
+      : null;
+  const thermalEfficiencyPct =
+    fuelEnergyInputKw && fuelEnergyInputKw > 0 && power > 0
+      ? round((power / fuelEnergyInputKw) * 100, 2)
+      : null;
+  return {
+    ...fields,
+    fuelEnergyInputKw,
+    thermalEfficiencyPct,
+  };
+}
+
 function parseFtpTable(rows) {
   let headerRowIdx = -1;
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r] || [];
     const normalized = row.map((v) => cleanStr(v).toUpperCase());
-    if (normalized.includes('AVL_INDEP_TIME') && normalized.includes('P_CORR') && normalized.includes('TORQUC')) {
+    const hasSpeed = normalized.includes('SPEED') || normalized.includes('ECU_RPM');
+    const hasPower = normalized.includes('P') || normalized.includes('P_CORR');
+    const hasTorque =
+      normalized.includes('TORQUE') ||
+      normalized.includes('TORQUC') ||
+      normalized.includes('TORQUE_CORR') ||
+      normalized.includes('T_CORR');
+    if ((normalized.includes('AVL_INDEP_TIME') && hasPower) || (hasSpeed && hasPower && hasTorque)) {
       headerRowIdx = r;
       break;
     }
@@ -93,7 +121,7 @@ function parseFtpTable(rows) {
     if (h) colIndex[h.toLowerCase()] = idx;
   });
 
-  // Extract inline metadata columns on the right (usually headerRowIdx + 1)
+  // Check up to 2 rows below header for metadata row (in case of units row)
   const metaRow = rows[headerRowIdx + 1] || [];
   const getMeta = (name) => {
     const idx = colIndex[name.toLowerCase()];
@@ -125,23 +153,20 @@ function parseFtpTable(rows) {
   const points = [];
   let idlePoint = null;
 
-  for (let r = headerRowIdx + 2; r < rows.length; r++) {
+  for (let r = headerRowIdx + 1; r < rows.length; r++) {
     const row = rows[r] || [];
     const serial = toNum(row[0]);
     const mode = cleanStr(row[1]).toUpperCase();
-    if (serial === null && !mode) {
-      // Stop if we hit blank rows after data
-      if (points.length > 0) break;
-      continue;
-    }
-    if (serial === 0 || mode === '0' || mode === 'NAN') {
-      if (points.length > 0) break;
-      continue;
-    }
 
-    const getVal = (name) => {
-      const idx = colIndex[name.toLowerCase()];
-      return idx !== undefined ? toNum(row[idx]) : null;
+    const getVal = (...names) => {
+      for (const name of names) {
+        const idx = colIndex[name.toLowerCase()];
+        if (idx !== undefined) {
+          const v = toNum(row[idx]);
+          if (v !== null) return v;
+        }
+      }
+      return null;
     };
 
     if (mode === 'IDLE') {
@@ -158,31 +183,34 @@ function parseFtpTable(rows) {
       continue;
     }
 
-    if (mode === 'FTP' || (serial >= 11 && getVal('SPEED') !== null && getVal('P') !== null)) {
-      const rpm = getVal('SPEED') ?? toNum(row[2]);
-      const power = getVal('P');
-      if (rpm === null || power === null) continue;
+    if (mode === 'BREAKIN' || mode === 'BREAK-IN') {
+      continue;
+    }
 
-      const fuelRate = getVal('FC_g_s');
-      const fuelEnergyInputKw = fuelRate !== null ? round(fuelRate * PETROL_LHV_KJ_PER_G, 2) : null;
-      const thermalEfficiencyPct =
-        fuelEnergyInputKw && fuelEnergyInputKw > 0 && power > 0
-          ? round((power / fuelEnergyInputKw) * 100, 2)
-          : null;
+    // Stop if we already collected FTP points and hit trailing summary/NaN rows
+    if (points.length > 0 && (serial === 0 || mode === '0' || mode === 'NAN' || (serial === null && !mode && getVal('SPEED', 'P') === null))) {
+      break;
+    }
 
-      points.push({
+    const rpm = getVal('SPEED', 'RPM', 'ECU_RPM') ?? toNum(row[2]);
+    const power = getVal('P', 'POWER', 'P_CORR');
+    if (rpm === null || rpm < 300 || power === null) continue;
+
+    // Skip Idle-like negative/zero power rows if marked as serial 1 without FTP
+    if (serial === 1 && mode !== 'FTP' && rpm < 1000 && power <= 0) continue;
+
+    points.push(
+      buildPoint({
         rpm,
         ecuRpm: getVal('ECU_RPM'),
         alpha: getVal('ALPHA'),
         k: getVal('k'),
         power,
-        correctedPower: getVal('P_CORR'),
+        correctedPower: getVal('P_CORR', 'POWER_CORR', 'P'),
         torque: getVal('TORQUE'),
-        correctedTorque: getVal('TORQUC'),
-        bsfc: getVal('g'),
-        fuelRate,
-        fuelEnergyInputKw,
-        thermalEfficiencyPct,
+        correctedTorque: getVal('TORQUC', 'TORQUE_CORR', 'T_CORR', 'TORQUE'),
+        bsfc: getVal('g', 'BSFC'),
+        fuelRate: getVal('FC_g_s', 'FUEL_RATE'),
         waterTempIn: getVal('WTI'),
         waterTempOut: getVal('WTO'),
         oilTemp: getVal('OT1'),
@@ -198,8 +226,8 @@ function parseFtpTable(rows) {
         crankPress: getVal('CR_P'),
         atmPress: getVal('PA'),
         humidity: getVal('HUMIDITY'),
-      });
-    }
+      })
+    );
   }
 
   return { inlineMeta, idlePoint, points };
@@ -211,103 +239,157 @@ function parseReportBlock(rows) {
 
   for (let r = 0; r < rows.length; r++) {
     const rowStr = (rows[r] || []).map((v) => cleanStr(v)).join(' ');
-    if (/PERFORMANCE TEST REPORT/i.test(rowStr)) {
-      reportStartIdx = r;
+    if (/PERFORMANCE TEST REPORT|PERFORMANCE REPORT|Full load performance test/i.test(rowStr)) {
+      if (reportStartIdx < 0) reportStartIdx = r;
       const wMatch = rowStr.match(/\bW(\d{1,2})\b/i);
       if (wMatch) weekFromHeader = parseInt(wMatch[1], 10);
-      break;
+      if (/PERFORMANCE.*REPORT/i.test(rowStr)) break;
     }
   }
 
-  if (reportStartIdx < 0) return null;
+  // Also scan for "Engine Speed" header directly anywhere in the sheet
+  let speedHeaderRowIdx = -1;
+  let speedColIdx = -1;
+  const searchStart = reportStartIdx >= 0 ? reportStartIdx : 0;
 
-  const slice = rows.slice(reportStartIdx);
+  for (let r = searchStart; r < rows.length; r++) {
+    const row = rows[r] || [];
+    const idx = row.findIndex((cell) => /^(engine\s*speed|rpm|speed)$/i.test(normHeader(cell)));
+    if (idx >= 0) {
+      // Confirm nearby columns look like Power / Torque
+      const rowText = row.map((c) => normHeader(c)).join(' ');
+      if (rowText.includes('power') || rowText.includes('torque')) {
+        speedHeaderRowIdx = r;
+        speedColIdx = idx;
+        if (reportStartIdx < 0) reportStartIdx = Math.max(0, r - 15);
+        break;
+      }
+    }
+  }
+
+  if (reportStartIdx < 0 && speedHeaderRowIdx < 0) return null;
+
+  const slice = rows.slice(Math.max(0, reportStartIdx));
   const reportMeta = {
     weekNumber: weekFromHeader,
     testingDate: excelSerialToIsoDate(findCellWithLabel(slice, /^Date:?$/i)),
     testingRefNo: findCellWithLabel(slice, /^Testing ref no:?$/i),
-    testBench: findCellWithLabel(slice, /^Cell No\.?:?$/i),
+    testBench: findCellWithLabel(slice, /^(Cell No\.?|Test Bench):?$/i),
     weather: findCellWithLabel(slice, /^Weather:?$/i),
     testingPurpose: findCellWithLabel(slice, /^Testing purpose:?$/i),
     engineType: findCellWithLabel(slice, /^Engine type:?$/i),
-    engineNumber: findCellWithLabel(slice, /^Engine No:?$/i),
-    engineCode: findCellWithLabel(slice, /^Engine Code No\.?:?$/i),
+    engineNumber: findCellWithLabel(slice, /^(Engine No|Engine number):?$/i),
+    engineCode: findCellWithLabel(slice, /^(Engine Code No\.?|Engine code):?$/i),
     engineVariant: findCellWithLabel(slice, /^Engine Variant:?$/i),
-    fuelType: findCellWithLabel(slice, /^Use fuel:?$/i),
-    oilType: findCellWithLabel(slice, /^Use oil:?$/i),
-    testedBy: findCellWithLabel(slice, /^Testing done by-1:?$/i),
+    fuelType: findCellWithLabel(slice, /^(Use fuel|Used fuel type):?$/i),
+    oilType: findCellWithLabel(slice, /^(Use oil|Used oil type):?$/i),
+    testedBy: findCellWithLabel(slice, /^(Testing done by-1|Testing done by):?$/i),
     remarks: findCellWithLabel(slice, /^Remarks\s*:?$/i),
-    mainSoftware: findCellWithLabel(slice, /^Main soft$/i),
+    mainSoftware: findCellWithLabel(slice, /^(Main soft|Main software):?$/i),
   };
 
-  // Find Full load performance test table
-  let fullLoadIdx = -1;
-  for (let r = 0; r < slice.length; r++) {
-    const joined = (slice[r] || []).map((v) => cleanStr(v)).join(' ');
-    if (/Full load performance test/i.test(joined)) {
-      fullLoadIdx = r;
-      break;
-    }
-  }
-
   const points = [];
-  if (fullLoadIdx >= 0) {
-    // Look for units row ("rpm") within next 5 rows
-    let dataStart = -1;
-    for (let r = fullLoadIdx + 1; r < Math.min(fullLoadIdx + 6, slice.length); r++) {
-      const firstNonEmpty = (slice[r] || []).find((v) => cleanStr(v) !== '');
-      if (String(firstNonEmpty).toLowerCase() === 'rpm') {
-        dataStart = r + 1;
-        break;
-      }
+  if (speedHeaderRowIdx >= 0) {
+    // Combine up to 3 header rows (e.g. "Water" / "Temp IN" / "°C" stacked across rows)
+    const hRow0 = rows[speedHeaderRowIdx] || [];
+    const hRow1 = rows[speedHeaderRowIdx + 1] || [];
+    const hRow2 = rows[speedHeaderRowIdx + 2] || [];
+
+    const maxCols = Math.max(hRow0.length, hRow1.length, hRow2.length);
+    const combinedHeaders = [];
+    for (let c = 0; c < maxCols; c++) {
+      const p0 = normHeader(hRow0[c]);
+      const p1 = normHeader(hRow1[c]);
+      const p2 = normHeader(hRow2[c]);
+      const isUnit = (s) => /^(rpm|r\/min|%|kpa|kw|n.?m|g\/kw.?h|g\/s|°c|℃|#|-)$/.test(s);
+      const parts = [p0, isUnit(p1) ? '' : p1, isUnit(p2) ? '' : p2].filter(Boolean);
+      combinedHeaders[c] = parts.join(' ');
     }
 
-    if (dataStart > 0) {
-      for (let r = dataStart; r < slice.length; r++) {
-        const row = slice[r] || [];
-        // Columns start at index 1 in the report template
-        const offset = cleanStr(row[0]) === '' ? 1 : 0;
-        const rpm = toNum(row[offset]);
-        const power = toNum(row[offset + 3]);
-        if (rpm === null || power === null) {
-          if (points.length > 0) break;
-          continue;
+    const findCol = (regex, excludeRegex = null) => {
+      for (let c = speedColIdx; c < combinedHeaders.length; c++) {
+        const h = combinedHeaders[c];
+        if (!h) continue;
+        if (regex.test(h) && (!excludeRegex || !excludeRegex.test(h))) {
+          return c;
         }
-        const fuelRate = toNum(row[offset + 8]);
-        const fuelEnergyInputKw = fuelRate !== null ? round(fuelRate * PETROL_LHV_KJ_PER_G, 2) : null;
-        const thermalEfficiencyPct =
-          fuelEnergyInputKw && fuelEnergyInputKw > 0 && power > 0
-            ? round((power / fuelEnergyInputKw) * 100, 2)
-            : null;
-
-        points.push({
-          rpm,
-          alpha: toNum(row[offset + 1]),
-          k: toNum(row[offset + 2]),
-          power,
-          correctedPower: toNum(row[offset + 4]),
-          torque: toNum(row[offset + 5]),
-          correctedTorque: toNum(row[offset + 6]),
-          bsfc: toNum(row[offset + 7]),
-          fuelRate,
-          fuelEnergyInputKw,
-          thermalEfficiencyPct,
-          waterTempIn: toNum(row[offset + 9]),
-          waterTempOut: toNum(row[offset + 10]),
-          oilTemp: toNum(row[offset + 11]),
-          oilPress: toNum(row[offset + 12]),
-          afr: toNum(row[offset + 13]),
-          inAirPress: toNum(row[offset + 14]),
-          inAirTemp: toNum(row[offset + 15]),
-          exGasTemp: toNum(row[offset + 16]),
-          backPress: toNum(row[offset + 17]),
-          tdTemp: toNum(row[offset + 18]),
-          twTemp: toNum(row[offset + 19]),
-          fuelPress: toNum(row[offset + 20]),
-          crankPress: toNum(row[offset + 21]),
-          atmPress: toNum(row[offset + 22]),
-        });
       }
+      return -1;
+    };
+
+    const cols = {
+      rpm: speedColIdx,
+      alpha: findCol(/acc|alpha/),
+      k: findCol(/^k$/),
+      power: findCol(/\bpower\b/, /corrected|friction/),
+      correctedPower: findCol(/corrected\s*power/),
+      torque: findCol(/dyno\s*torque|\btorque\b/, /corrected|friction/),
+      correctedTorque: findCol(/corrected\s*torque/),
+      bsfc: findCol(/fuel\s*consumption\s*ratio|bsfc|g\/kw/),
+      fuelRate: findCol(/fuel\s*consumption(?!.*ratio)|fuel\s*rate/),
+      waterTempIn: findCol(/water.*in/),
+      waterTempOut: findCol(/water.*out/),
+      oilTemp: findCol(/oil.*temp/, /friction/),
+      oilPress: findCol(/oil.*press/),
+      afr: findCol(/air\s*fuel|afr/),
+      inAirPress: findCol(/in\s*air\s*press/),
+      inAirTemp: findCol(/in\s*air\s*temp/),
+      exGasTemp: findCol(/ex-?gas|exhaust.*temp/),
+      backPress: findCol(/back\s*press/),
+      tdTemp: findCol(/\btd\b/),
+      twTemp: findCol(/\btw\b/),
+      fuelPress: findCol(/fuel\s*press/),
+      crankPress: findCol(/crank\s*press/),
+      atmPress: findCol(/atmospheric/),
+    };
+
+    // Determine where numeric data rows start (skip stacked label/unit rows)
+    let dataStart = speedHeaderRowIdx + 1;
+    while (dataStart < Math.min(speedHeaderRowIdx + 5, rows.length)) {
+      const candidateRpm = toNum((rows[dataStart] || [])[speedColIdx]);
+      if (candidateRpm !== null && candidateRpm >= 300) break;
+      dataStart += 1;
+    }
+
+    for (let r = dataStart; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const rpm = toNum(row[cols.rpm]);
+      const power = cols.power >= 0 ? toNum(row[cols.power]) : null;
+      const corrPower = cols.correctedPower >= 0 ? toNum(row[cols.correctedPower]) : null;
+      if (rpm === null || rpm < 300 || (power === null && corrPower === null)) {
+        if (points.length > 0) break;
+        continue;
+      }
+
+      const getC = (cIdx) => (cIdx >= 0 ? toNum(row[cIdx]) : null);
+      const pVal = power ?? corrPower;
+      points.push(
+        buildPoint({
+          rpm,
+          alpha: getC(cols.alpha),
+          k: getC(cols.k),
+          power: pVal,
+          correctedPower: corrPower ?? pVal,
+          torque: getC(cols.torque),
+          correctedTorque: getC(cols.correctedTorque) ?? getC(cols.torque),
+          bsfc: getC(cols.bsfc),
+          fuelRate: getC(cols.fuelRate),
+          waterTempIn: getC(cols.waterTempIn),
+          waterTempOut: getC(cols.waterTempOut),
+          oilTemp: getC(cols.oilTemp),
+          oilPress: getC(cols.oilPress),
+          afr: getC(cols.afr),
+          inAirPress: getC(cols.inAirPress),
+          inAirTemp: getC(cols.inAirTemp),
+          exGasTemp: getC(cols.exGasTemp),
+          backPress: getC(cols.backPress),
+          tdTemp: getC(cols.tdTemp),
+          twTemp: getC(cols.twTemp),
+          fuelPress: getC(cols.fuelPress),
+          crankPress: getC(cols.crankPress),
+          atmPress: getC(cols.atmPress),
+        })
+      );
     }
   }
 
@@ -326,7 +408,6 @@ function parseReportBlock(rows) {
     declaredMaxTorque: codeDefaults.declaredMaxTorque,
   };
 
-  // Parse "■ Standard" lines like ">107.1 Kw / 6500~6700rpm" and ">173.4 Nm / 4400~4600rpm"
   for (let r = 0; r < slice.length; r++) {
     const row = slice[r] || [];
     const joined = row.map((c) => cleanStr(c)).join(' ');
@@ -356,7 +437,6 @@ function parseReportBlock(rows) {
     const row = slice[r] || [];
     const lowerIdx = row.findIndex((c) => /^Lower Band$/i.test(cleanStr(c)));
     if (lowerIdx >= 0) {
-      // Check data rows beneath this header
       const torqueMins = [];
       const torqueMaxs = [];
       const torqueRpms = [];
@@ -399,7 +479,6 @@ function parseReportBlock(rows) {
     }
   }
 
-  // Extract Overall Judgment
   for (let r = 0; r < slice.length; r++) {
     const row = slice[r] || [];
     const idx = row.findIndex((c) => /Over all Judgment/i.test(cleanStr(c)));
@@ -414,47 +493,55 @@ function parseReportBlock(rows) {
 }
 
 function parseGenericTabular(rows) {
-  // Fallback for simplified Excel/CSV sheets with columns like RPM, Power, Torque
-  for (let r = 0; r < Math.min(20, rows.length); r++) {
-    const row = (rows[r] || []).map((v) => cleanStr(v).toLowerCase());
-    const rpmIdx = row.findIndex((c) => c === 'rpm' || c === 'speed' || c === 'engine speed');
-    const pIdx = row.findIndex((c) => c === 'p' || c === 'power' || c.includes('power'));
+  for (let r = 0; r < rows.length; r++) {
+    const row = (rows[r] || []).map((v) => normHeader(v));
+    const rpmIdx = row.findIndex(
+      (c) => c === 'rpm' || c === 'speed' || c === 'engine speed' || c === 'ecu_rpm'
+    );
+    const pIdx = row.findIndex(
+      (c) => c === 'p' || c === 'p_corr' || c === 'power' || c.includes('power')
+    );
     if (rpmIdx >= 0 && pIdx >= 0) {
       const points = [];
       for (let dr = r + 1; dr < rows.length; dr++) {
         const dRow = rows[dr] || [];
         const rpm = toNum(dRow[rpmIdx]);
         const power = toNum(dRow[pIdx]);
-        if (rpm === null || power === null) continue;
+        if (rpm === null || rpm < 300 || power === null) {
+          if (points.length > 0 && rpm === null) break;
+          continue;
+        }
         const findCol = (matchers) => {
           const idx = row.findIndex((c) => matchers.some((m) => c.includes(m)));
           return idx >= 0 ? toNum(dRow[idx]) : null;
         };
-        const fuelRate = findCol(['fc_g_s', 'fuel consumption', 'fuel rate']);
-        const fuelEnergyInputKw = fuelRate !== null ? round(fuelRate * PETROL_LHV_KJ_PER_G, 2) : null;
-        const thermalEfficiencyPct =
-          fuelEnergyInputKw && fuelEnergyInputKw > 0 && power > 0
-            ? round((power / fuelEnergyInputKw) * 100, 2)
-            : null;
-        points.push({
-          rpm,
-          power,
-          correctedPower: findCol(['p_corr', 'corrected power']) ?? power,
-          torque: findCol(['torque', 'dyno torque']),
-          correctedTorque: findCol(['torquc', 'corrected torque']),
-          bsfc: findCol(['bsfc', 'g/kwh', 'fuel consumption ratio']),
-          fuelRate,
-          fuelEnergyInputKw,
-          thermalEfficiencyPct,
-          waterTempIn: findCol(['wti', 'water temp in']),
-          waterTempOut: findCol(['wto', 'water temp out']),
-          oilTemp: findCol(['ot1', 'oil temp']),
-          oilPress: findCol(['op', 'oil press']),
-          afr: findCol(['afr', 'air fuel']),
-          exGasTemp: findCol(['ext', 'ex-gas', 'exhaust']),
-          backPress: findCol(['bp', 'back press']),
-          atmPress: findCol(['pa', 'atmospheric']),
-        });
+        points.push(
+          buildPoint({
+            rpm,
+            alpha: findCol(['alpha', 'acc']),
+            k: findCol(['^k$']),
+            power,
+            correctedPower: findCol(['p_corr', 'corrected power']) ?? power,
+            torque: findCol(['dyno torque', 'torque']),
+            correctedTorque: findCol(['torquc', 'corrected torque']),
+            bsfc: findCol(['bsfc', 'g/kwh', 'fuel consumption ratio']),
+            fuelRate: findCol(['fc_g_s', 'fuel consumption', 'fuel rate']),
+            waterTempIn: findCol(['wti', 'water temp in']),
+            waterTempOut: findCol(['wto', 'water temp out']),
+            oilTemp: findCol(['ot1', 'oil temp']),
+            oilPress: findCol(['op', 'oil press']),
+            afr: findCol(['afr', 'air fuel']),
+            inAirPress: findCol(['iap', 'in air press']),
+            inAirTemp: findCol(['iat', 'in air temp']),
+            exGasTemp: findCol(['ext', 'ex-gas', 'exhaust']),
+            backPress: findCol(['bp', 'back press']),
+            tdTemp: findCol(['td']),
+            twTemp: findCol(['tw']),
+            fuelPress: findCol(['p_fuel_in', 'fuel press']),
+            crankPress: findCol(['cr_p', 'crank press']),
+            atmPress: findCol(['pa', 'atmospheric']),
+          })
+        );
       }
       if (points.length > 0) return points;
     }
@@ -468,12 +555,18 @@ function computeSummary(points, specBands) {
   }
 
   const maxBy = (key) =>
-    points.reduce((best, p) => (p[key] !== null && p[key] !== undefined && (best === null || p[key] > best[key]) ? p : best), null);
+    points.reduce(
+      (best, p) =>
+        p[key] !== null && p[key] !== undefined && (best === null || p[key] > best[key]) ? p : best,
+      null
+    );
 
   const minPositiveBy = (key) =>
     points.reduce(
       (best, p) =>
-        p[key] !== null && p[key] !== undefined && p[key] > 0 && (best === null || p[key] < best[key]) ? p : best,
+        p[key] !== null && p[key] !== undefined && p[key] > 0 && (best === null || p[key] < best[key])
+          ? p
+          : best,
       null
     );
 
@@ -536,16 +629,40 @@ export function parseTestReportFile(filePath, machineId) {
   const fileName = path.basename(filePath);
   const stat = fs.statSync(filePath);
   const workbook = XLSX.readFile(filePath, { raw: true });
-  const firstSheetName = workbook.SheetNames[0];
-  const sheet = workbook.Sheets[firstSheetName];
-  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
 
-  const ftpData = parseFtpTable(rows);
-  const reportBlock = parseReportBlock(rows);
+  // Scan ALL sheets in the workbook until we collect FTP & Report blocks
+  let ftpData = null;
+  let reportBlock = null;
+  let genericPoints = [];
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    if (!rows || rows.length === 0) continue;
+
+    if (!ftpData || !ftpData.points?.length) {
+      const candidateFtp = parseFtpTable(rows);
+      if (candidateFtp?.points?.length) ftpData = candidateFtp;
+    }
+
+    if (!reportBlock || !reportBlock.points?.length) {
+      const candidateRep = parseReportBlock(rows);
+      if (candidateRep?.points?.length || candidateRep?.reportMeta?.engineNumber) {
+        if (!reportBlock || candidateRep.points?.length) {
+          reportBlock = candidateRep;
+        }
+      }
+    }
+
+    if (genericPoints.length === 0) {
+      const candidateGen = parseGenericTabular(rows);
+      if (candidateGen.length > 0) genericPoints = candidateGen;
+    }
+  }
 
   let points = [];
   if (ftpData?.points?.length && reportBlock?.points?.length) {
-    // Merge FTP points (which include ecuRpm and humidity) with report block points
     const reportByRpm = new Map(reportBlock.points.map((p) => [p.rpm, p]));
     points = ftpData.points.map((p) => ({
       ...(reportByRpm.get(p.rpm) || {}),
@@ -556,7 +673,7 @@ export function parseTestReportFile(filePath, machineId) {
   } else if (reportBlock?.points?.length) {
     points = reportBlock.points;
   } else {
-    points = parseGenericTabular(rows);
+    points = genericPoints;
   }
 
   points.sort((a, b) => a.rpm - b.rpm);
@@ -583,7 +700,7 @@ export function parseTestReportFile(filePath, machineId) {
     remarks: rep.remarks || inline.remarks || '',
     testBench: rep.testBench || inline.testBench || `Machine ${machineId}`,
     engineType: rep.engineType || inline.engineType || 'TNGA',
-    engineCode: rep.engineCode || inline.engineCode || '202',
+    engineCode: rep.engineCode || inline.engineCode || String(machineId).replace(/\D+/g, '') || '202',
     engineNumber: rep.engineNumber || inline.engineNumber || fileName.replace(/\.[^.]+$/, ''),
     engineVariant: rep.engineVariant || inline.engineVariant || '2.0L-CV-(124E)',
     weather: rep.weather || inline.weather || '',
