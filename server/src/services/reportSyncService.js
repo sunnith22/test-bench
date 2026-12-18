@@ -54,7 +54,13 @@ export function getSyncStatus() {
 }
 
 function collectExcelFilesRecursively(dirPath, results = []) {
-  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  let entries;
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch (err) {
+    console.warn(`[Sync] Unable to read directory (${dirPath}): ${err.message}`);
+    return results;
+  }
   for (const entry of entries) {
     if (entry.name.startsWith('.') || entry.name.startsWith('~$')) continue;
     const fullPath = path.resolve(dirPath, entry.name);

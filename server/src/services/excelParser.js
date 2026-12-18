@@ -49,8 +49,15 @@ function parseWeekFromFilename(fileName) {
 }
 
 function parseYearFromFilename(fileName) {
-  const match = fileName.match(/\b(20\d{2})\b/);
+  const match = fileName.match(/(?:^|[_.\s-])(20\d{2})(?=[_.\s-]|$)/);
   return match ? parseInt(match[1], 10) : null;
+}
+
+function parseEngineNoFromFilename(fileName) {
+  const base = fileName.replace(/\.[^.]+$/, '');
+  // Matches typical plant engine serial tokens like NF92780, ND97456, A953550, B003256
+  const match = base.match(/(?:^|[_\s-])([A-Z]{1,3}\d{5,8})(?=[_\s-]|$)/i);
+  return match ? match[1].toUpperCase() : null;
 }
 
 function cleanStr(val) {
@@ -268,8 +275,8 @@ function parseReportBlock(rows) {
       combinedRowLabels.push(merged);
       if (
         foundCol < 0 &&
-        (/^(engine\s*speed|rpm|speed|eng\.?\s*speed)$/i.test(a) ||
-          /^(engine\s*speed|eng\.?\s*speed)$/i.test(merged))
+        (/^(engine\s*speed|rpm|speed|eng\.?\s*speed)(\s*[\[(].*[\])])?$/i.test(a) ||
+          /^(engine\s*speed|eng\.?\s*speed)(\s*[\[(].*[\])])?$/i.test(merged))
       ) {
         foundCol = c;
       }
@@ -393,7 +400,8 @@ function parseReportBlock(rows) {
       const power = cols.power >= 0 ? toNum(row[cols.power]) : null;
       const corrPower = cols.correctedPower >= 0 ? toNum(row[cols.correctedPower]) : null;
       if (rpm === null || rpm < 300 || (power === null && corrPower === null)) {
-        if (points.length > 0) break;
+        // TNGA sheets often have Idle (~809 RPM) followed by empty Breakin rows before FTP sweep
+        if (points.length >= 3) break;
         continue;
       }
 
@@ -532,10 +540,21 @@ function parseGenericTabular(rows) {
   for (let r = 0; r < rows.length; r++) {
     const row = (rows[r] || []).map((v) => normHeader(v));
     const rpmIdx = row.findIndex(
-      (c) => c === 'rpm' || c === 'speed' || c === 'engine speed' || c === 'ecu_rpm'
+      (c) =>
+        c === 'rpm' ||
+        c === 'speed' ||
+        c === 'engine speed' ||
+        c === 'ecu_rpm' ||
+        /^(engine\s*speed|rpm|speed)(\s*[\[(].*[\])])?$/i.test(c)
     );
     const pIdx = row.findIndex(
-      (c) => c === 'p' || c === 'p_corr' || c === 'power' || c.includes('power')
+      (c) =>
+        c === 'p' ||
+        c === 'p_corr' ||
+        c === 'power' ||
+        c.includes('power') ||
+        c === 'output' ||
+        /^(output|power)\s*[\[(]?(kw|ps)[\])]?$/i.test(c)
     );
     if (rpmIdx >= 0 && pIdx >= 0) {
       const points = [];
@@ -544,7 +563,7 @@ function parseGenericTabular(rows) {
         const rpm = toNum(dRow[rpmIdx]);
         const power = toNum(dRow[pIdx]);
         if (rpm === null || rpm < 300 || power === null) {
-          if (points.length > 0 && rpm === null) break;
+          if (points.length >= 3 && rpm === null) break;
           continue;
         }
         const findCol = (matchers) => {
@@ -723,11 +742,13 @@ export function parseTestReportFile(filePath, machineId) {
     parseWeekFromFilename(fileName) ??
     1;
 
-  const testingDate = rep.testingDate || inline.testingDate || stat.mtime.toISOString().slice(0, 10);
+  const explicitDate = rep.testingDate || inline.testingDate;
+  const testingDate = explicitDate || stat.mtime.toISOString().slice(0, 10);
   const year =
     inline.year ??
-    (testingDate && /^\d{4}/.test(testingDate) ? parseInt(testingDate.slice(0, 4), 10) : null) ??
+    (explicitDate && /^\d{4}/.test(explicitDate) ? parseInt(explicitDate.slice(0, 4), 10) : null) ??
     parseYearFromFilename(fileName) ??
+    (testingDate && /^\d{4}/.test(testingDate) ? parseInt(testingDate.slice(0, 4), 10) : null) ??
     new Date().getFullYear();
 
   const metadata = {
@@ -737,7 +758,11 @@ export function parseTestReportFile(filePath, machineId) {
     testBench: rep.testBench || inline.testBench || `Machine ${machineId}`,
     engineType: rep.engineType || inline.engineType || 'TNGA',
     engineCode: rep.engineCode || inline.engineCode || String(machineId).replace(/\D+/g, '') || '202',
-    engineNumber: rep.engineNumber || inline.engineNumber || fileName.replace(/\.[^.]+$/, ''),
+    engineNumber:
+      rep.engineNumber ||
+      inline.engineNumber ||
+      parseEngineNoFromFilename(fileName) ||
+      fileName.replace(/\.[^.]+$/, ''),
     engineVariant: rep.engineVariant || inline.engineVariant || '2.0L-CV-(124E)',
     weather: rep.weather || inline.weather || '',
     testingDate,
