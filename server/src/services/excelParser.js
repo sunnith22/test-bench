@@ -188,12 +188,14 @@ function parseFtpTable(rows) {
     }
 
     // Stop if we already collected FTP points and hit trailing summary/NaN rows
-    if (points.length > 0 && (serial === 0 || mode === '0' || mode === 'NAN' || (serial === null && !mode && getVal('SPEED', 'P') === null))) {
+    const rowRpm = getVal('SPEED', 'RPM', 'ECU_RPM') ?? toNum(row[2]);
+    const rowPower = getVal('P', 'POWER', 'P_CORR');
+    if (points.length > 0 && (mode === 'NAN' || (rowRpm === null && rowPower === null))) {
       break;
     }
 
-    const rpm = getVal('SPEED', 'RPM', 'ECU_RPM') ?? toNum(row[2]);
-    const power = getVal('P', 'POWER', 'P_CORR');
+    const rpm = rowRpm;
+    const power = rowPower;
     if (rpm === null || rpm < 300 || power === null) continue;
 
     // Skip Idle-like negative/zero power rows if marked as serial 1 without FTP
@@ -247,21 +249,55 @@ function parseReportBlock(rows) {
     }
   }
 
-  // Also scan for "Engine Speed" header directly anywhere in the sheet
+  // Scan for "Engine Speed" / "RPM" header (supporting stacked 2-row headers like "Engine" + "Speed")
   let speedHeaderRowIdx = -1;
   let speedColIdx = -1;
   const searchStart = reportStartIdx >= 0 ? reportStartIdx : 0;
 
   for (let r = searchStart; r < rows.length; r++) {
-    const row = rows[r] || [];
-    const idx = row.findIndex((cell) => /^(engine\s*speed|rpm|speed)$/i.test(normHeader(cell)));
-    if (idx >= 0) {
-      // Confirm nearby columns look like Power / Torque
-      const rowText = row.map((c) => normHeader(c)).join(' ');
-      if (rowText.includes('power') || rowText.includes('torque')) {
+    const row0 = rows[r] || [];
+    const row1 = rows[r + 1] || [];
+    const maxLen = Math.max(row0.length, row1.length);
+
+    let foundCol = -1;
+    const combinedRowLabels = [];
+    for (let c = 0; c < maxLen; c++) {
+      const a = normHeader(row0[c]);
+      const b = normHeader(row1[c]);
+      const merged = [a, b].filter(Boolean).join(' ');
+      combinedRowLabels.push(merged);
+      if (
+        foundCol < 0 &&
+        (/^(engine\s*speed|rpm|speed|eng\.?\s*speed)$/i.test(a) ||
+          /^(engine\s*speed|eng\.?\s*speed)$/i.test(merged))
+      ) {
+        foundCol = c;
+      }
+    }
+
+    if (foundCol >= 0) {
+      const combinedText = combinedRowLabels.join(' ');
+      if (
+        combinedText.includes('power') ||
+        combinedText.includes('torque') ||
+        combinedText.includes('kw') ||
+        combinedText.includes('ps')
+      ) {
         speedHeaderRowIdx = r;
-        speedColIdx = idx;
+        speedColIdx = foundCol;
         if (reportStartIdx < 0) reportStartIdx = Math.max(0, r - 15);
+        break;
+      }
+    }
+
+    // Fallback: detect unit row ("rpm" + "kW" / "N·m") and step back 1 row
+    const unitRowIdx = row0.findIndex((cell) => /^(rpm|r\/min|\[rpm\]|\(rpm\))$/i.test(normHeader(cell)));
+    if (unitRowIdx >= 0 && r > 0) {
+      const unitRowText = row0.map((c) => normHeader(c)).join(' ');
+      if (unitRowText.includes('kw') || unitRowText.includes('ps')) {
+        speedHeaderRowIdx = Math.max(0, r - 2);
+        speedColIdx = unitRowIdx;
+        if (reportStartIdx < 0) reportStartIdx = Math.max(0, speedHeaderRowIdx - 15);
         break;
       }
     }
@@ -301,7 +337,7 @@ function parseReportBlock(rows) {
       const p0 = normHeader(hRow0[c]);
       const p1 = normHeader(hRow1[c]);
       const p2 = normHeader(hRow2[c]);
-      const isUnit = (s) => /^(rpm|r\/min|%|kpa|kw|n.?m|g\/kw.?h|g\/s|°c|℃|#|-)$/.test(s);
+      const isUnit = (s) => /^(rpm|r\/min|%|kpa|kw|ps|n.?m|kgf.?m|g\/kw.?h|g\/s|kg\/h|l\/h|°c|℃|#|-)$/.test(s);
       const parts = [p0, isUnit(p1) ? '' : p1, isUnit(p2) ? '' : p2].filter(Boolean);
       combinedHeaders[c] = parts.join(' ');
     }

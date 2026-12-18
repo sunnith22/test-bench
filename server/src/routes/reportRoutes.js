@@ -355,6 +355,18 @@ router.get('/health', (req, res) => {
   });
 });
 
+router.get('/errors', (req, res) => {
+  const sync = getSyncStatus();
+  res.json({
+    mountedDir: sync.mountedDir,
+    totalFiles: sync.totalFiles,
+    parsedCount: sync.parsedCount,
+    dbTotalReports: sync.dbTotalReports,
+    failedCount: (sync.errors || []).length,
+    errors: sync.errors || [],
+  });
+});
+
 router.get('/parameters', (req, res) => {
   res.json(PARAMETER_CATALOG);
 });
