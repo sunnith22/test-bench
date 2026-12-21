@@ -19,12 +19,15 @@ import {
   selectDisplaySeries,
   getLatestParamStats,
   sampleColumnData,
+  buildAllWeeksColumnSeries,
 } from '../utils/chartHelpers.js';
 import {
   CompactCurveTooltip,
   CompactLegendStrip,
   CompareModeToggle,
   ChartTypeToggle,
+  WeeklyColumnChart,
+  WeeklyLegendStrip,
 } from './CurveShared.jsx';
 
 // Exact Excel report order & column keys from Power -> Atmospheric Press (20 parameters)
@@ -108,10 +111,19 @@ function ComparisonCard({
   const isTorqueChart = param.key === 'torque' || param.key === 'correctedTorque';
   const unitDisplay = param.unit && param.unit !== '#' ? param.unit : '';
   const isColumn = chartType === 'column';
+  const isWeekly = chartType === 'weekly';
   const chartData = useMemo(
     () => (isColumn ? sampleColumnData(data, 10) : data),
     [data, isColumn]
   );
+  const weeklyData = useMemo(
+    () => (isWeekly ? buildAllWeeksColumnSeries(reports, param.key) : { rows: [], overallMean: null, totalWeeks: 0 }),
+    [reports, param.key, isWeekly]
+  );
+  const colScrollMinWidth =
+    isColumn && visibleSeries.length > 6
+      ? Math.max(640, chartData.length * visibleSeries.length * 10)
+      : undefined;
 
   return (
     <div
@@ -184,156 +196,183 @@ function ComparisonCard({
         </div>
       )}
 
-      <div className="mt-3 h-[235px] w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart
-            data={chartData}
-            margin={{ top: 10, right: 12, left: -8, bottom: 2 }}
-            barCategoryGap="18%"
-            barGap={2}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-            {isColumn ? (
-              <XAxis dataKey="rpm" tick={{ fontSize: 10, fill: tickFill }} />
-            ) : (
-              <XAxis dataKey="rpm" type="number" domain={['dataMin', 'dataMax']} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
-            )}
-            <YAxis tick={{ fontSize: 10, fill: tickFill }} domain={['auto', 'auto']} width={52} />
-            <Tooltip content={<CompactCurveTooltip unit={param.unit} totalRuns={totalRuns} />} />
+      {isWeekly ? (
+        <>
+          <div className="mt-3">
+            <WeeklyColumnChart
+              rows={weeklyData.rows}
+              overallMean={weeklyData.overallMean}
+              paramKey={param.key}
+              unit={param.unit}
+              isDark={isDark}
+              showMean={showMean}
+              showSpec={showSpec}
+              targetSpec={targetSpec}
+              heightClass="h-[235px]"
+            />
+          </div>
+          <WeeklyLegendStrip
+            totalWeeks={weeklyData.totalWeeks}
+            showMean={showMean}
+            latestLabel={latestSeries?.shortLabel}
+          />
+        </>
+      ) : (
+        <>
+          <div className="mt-3 h-[235px] w-full overflow-x-auto">
+            <div className="h-full w-full" style={colScrollMinWidth ? { minWidth: `${colScrollMinWidth}px` } : undefined}>
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={chartData}
+                  margin={{ top: 10, right: 12, left: -8, bottom: 2 }}
+                  barCategoryGap="18%"
+                  barGap={2}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                  {isColumn ? (
+                    <XAxis dataKey="rpm" tick={{ fontSize: 10, fill: tickFill }} />
+                  ) : (
+                    <XAxis dataKey="rpm" type="number" domain={['dataMin', 'dataMax']} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
+                  )}
+                  <YAxis tick={{ fontSize: 10, fill: tickFill }} domain={['auto', 'auto']} width={52} />
+                  <Tooltip content={<CompactCurveTooltip unit={param.unit} totalRuns={totalRuns} />} />
 
-            {showSpec && targetSpec && isPowerChart && (
-              <>
-                {!isColumn && (
-                  <ReferenceArea
-                    x1={targetSpec.powerBandMinRpm}
-                    x2={targetSpec.powerBandMaxRpm}
-                    y1={targetSpec.powerLowerBand}
-                    y2={targetSpec.powerUpperBand}
-                    fill="#10b981"
-                    fillOpacity={0.14}
-                    stroke="#10b981"
-                    strokeDasharray="3 3"
-                  />
-                )}
-                <ReferenceLine
-                  y={targetSpec.powerLowerBand}
-                  stroke="#10b981"
-                  strokeDasharray="5 4"
-                  strokeWidth={1.5}
-                  label={{
-                    value: `Target >${targetSpec.powerLowerBand} kW`,
-                    position: 'insideTopLeft',
-                    fontSize: 10,
-                    fill: '#10b981',
-                  }}
-                />
-              </>
-            )}
+                  {showSpec && targetSpec && isPowerChart && (
+                    <>
+                      {!isColumn && (
+                        <ReferenceArea
+                          x1={targetSpec.powerBandMinRpm}
+                          x2={targetSpec.powerBandMaxRpm}
+                          y1={targetSpec.powerLowerBand}
+                          y2={targetSpec.powerUpperBand}
+                          fill="#10b981"
+                          fillOpacity={0.14}
+                          stroke="#10b981"
+                          strokeDasharray="3 3"
+                        />
+                      )}
+                      <ReferenceLine
+                        y={targetSpec.powerLowerBand}
+                        stroke="#10b981"
+                        strokeDasharray="5 4"
+                        strokeWidth={1.5}
+                        label={{
+                          value: `Target >${targetSpec.powerLowerBand} kW`,
+                          position: 'insideTopLeft',
+                          fontSize: 10,
+                          fill: '#10b981',
+                        }}
+                      />
+                    </>
+                  )}
 
-            {showSpec && targetSpec && isTorqueChart && (
-              <>
-                {!isColumn && (
-                  <ReferenceArea
-                    x1={targetSpec.torqueBandMinRpm}
-                    x2={targetSpec.torqueBandMaxRpm}
-                    y1={targetSpec.torqueLowerBand}
-                    y2={targetSpec.torqueUpperBand}
-                    fill="#8b5cf6"
-                    fillOpacity={0.13}
-                    stroke="#8b5cf6"
-                    strokeDasharray="3 3"
-                  />
-                )}
-                <ReferenceLine
-                  y={targetSpec.torqueLowerBand}
-                  stroke="#8b5cf6"
-                  strokeDasharray="5 4"
-                  strokeWidth={1.5}
-                  label={{
-                    value: `Target >${targetSpec.torqueLowerBand} Nm`,
-                    position: 'insideTopLeft',
-                    fontSize: 10,
-                    fill: '#8b5cf6',
-                  }}
-                />
-              </>
-            )}
+                  {showSpec && targetSpec && isTorqueChart && (
+                    <>
+                      {!isColumn && (
+                        <ReferenceArea
+                          x1={targetSpec.torqueBandMinRpm}
+                          x2={targetSpec.torqueBandMaxRpm}
+                          y1={targetSpec.torqueLowerBand}
+                          y2={targetSpec.torqueUpperBand}
+                          fill="#8b5cf6"
+                          fillOpacity={0.13}
+                          stroke="#8b5cf6"
+                          strokeDasharray="3 3"
+                        />
+                      )}
+                      <ReferenceLine
+                        y={targetSpec.torqueLowerBand}
+                        stroke="#8b5cf6"
+                        strokeDasharray="5 4"
+                        strokeWidth={1.5}
+                        label={{
+                          value: `Target >${targetSpec.torqueLowerBand} Nm`,
+                          position: 'insideTopLeft',
+                          fontSize: 10,
+                          fill: '#8b5cf6',
+                        }}
+                      />
+                    </>
+                  )}
 
-            {showSpec && param.key === 'exGasTemp' && (
-              <ReferenceLine
-                y={890}
-                stroke="#dc2626"
-                strokeDasharray="4 4"
-                label={{ value: 'Limit 890 °C', position: 'insideTopLeft', fontSize: 10, fill: '#ef4444' }}
-              />
-            )}
+                  {showSpec && param.key === 'exGasTemp' && (
+                    <ReferenceLine
+                      y={890}
+                      stroke="#dc2626"
+                      strokeDasharray="4 4"
+                      label={{ value: 'Limit 890 °C', position: 'insideTopLeft', fontSize: 10, fill: '#ef4444' }}
+                    />
+                  )}
 
-            {isBandMode && !isColumn && (
-              <Area
-                type="monotone"
-                dataKey="_range"
-                name={`Range (${totalRuns} runs)`}
-                fill={isDark ? '#38bdf8' : '#0072CE'}
-                fillOpacity={isDark ? 0.16 : 0.13}
-                stroke="none"
-                isAnimationActive={false}
-              />
-            )}
+                  {isBandMode && !isColumn && (
+                    <Area
+                      type="monotone"
+                      dataKey="_range"
+                      name={`Range (${totalRuns} runs)`}
+                      fill={isDark ? '#38bdf8' : '#0072CE'}
+                      fillOpacity={isDark ? 0.16 : 0.13}
+                      stroke="none"
+                      isAnimationActive={false}
+                    />
+                  )}
 
-            {visibleSeries.map((s) =>
-              isColumn ? (
-                <Bar
-                  key={s.key}
-                  dataKey={s.key}
-                  name={s.shortLabel}
-                  fill={s.color}
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={18}
-                  isAnimationActive={false}
-                />
-              ) : (
-                <Line
-                  key={s.key}
-                  type="monotone"
-                  dataKey={s.key}
-                  name={s.shortLabel}
-                  stroke={s.color}
-                  strokeWidth={s.strokeWidth || 2}
-                  strokeOpacity={compareMode === 'all' && totalRuns > 6 && s.role !== 'latest' ? 0.65 : 1}
-                  dot={s.role === 'latest' && totalRuns <= 6 ? { r: 2 } : false}
-                  activeDot={{ r: 4 }}
-                  connectNulls
-                  isAnimationActive={totalRuns <= 8}
-                  animationDuration={500}
-                />
-              )
-            )}
+                  {visibleSeries.map((s) =>
+                    isColumn ? (
+                      <Bar
+                        key={s.key}
+                        dataKey={s.key}
+                        name={s.shortLabel}
+                        fill={s.color}
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={18}
+                        isAnimationActive={false}
+                      />
+                    ) : (
+                      <Line
+                        key={s.key}
+                        type="monotone"
+                        dataKey={s.key}
+                        name={s.shortLabel}
+                        stroke={s.color}
+                        strokeWidth={s.strokeWidth || 2}
+                        strokeOpacity={compareMode === 'all' && totalRuns > 6 && s.role !== 'latest' ? 0.65 : 1}
+                        dot={s.role === 'latest' && totalRuns <= 6 ? { r: 2 } : false}
+                        activeDot={{ r: 4 }}
+                        connectNulls
+                        isAnimationActive={totalRuns <= 8}
+                        animationDuration={500}
+                      />
+                    )
+                  )}
 
-            {showMean && totalRuns > 1 && (
-              <Line
-                type="monotone"
-                dataKey="_mean"
-                name="Mean"
-                stroke={meanStroke}
-                strokeWidth={1.8}
-                strokeDasharray="5 3"
-                dot={false}
-                connectNulls
-                isAnimationActive={false}
-              />
-            )}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
+                  {showMean && totalRuns > 1 && (
+                    <Line
+                      type="monotone"
+                      dataKey="_mean"
+                      name="Mean"
+                      stroke={meanStroke}
+                      strokeWidth={1.8}
+                      strokeDasharray="5 3"
+                      dot={false}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
 
-      <CompactLegendStrip
-        isBandMode={isBandMode}
-        visibleSeries={visibleSeries}
-        totalRuns={totalRuns}
-        showMean={showMean}
-        latestSeries={latestSeries}
-        prevSeries={prevSeries}
-      />
+          <CompactLegendStrip
+            isBandMode={isBandMode}
+            visibleSeries={visibleSeries}
+            totalRuns={totalRuns}
+            showMean={showMean}
+            latestSeries={latestSeries}
+            prevSeries={prevSeries}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -425,11 +464,13 @@ export default function AllParametersGrid({
 
           <ChartTypeToggle chartType={chartType} onChange={setChartType} />
 
-          <CompareModeToggle
-            compareMode={compareMode}
-            onChange={setCompareMode}
-            totalRuns={reports.length}
-          />
+          {chartType !== 'weekly' && (
+            <CompareModeToggle
+              compareMode={compareMode}
+              onChange={setCompareMode}
+              totalRuns={reports.length}
+            />
+          )}
 
           <button
             onClick={() => setShowMean((v) => !v)}

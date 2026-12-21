@@ -327,3 +327,49 @@ export function sampleColumnData(data = [], maxBuckets = 10) {
     .sort((a, b) => a - b)
     .map((idx) => data[idx]);
 }
+
+/**
+ * Builds a Week-on-X-Axis dataset so 20–40+ weeks all fit cleanly in ONE Column chart
+ * (one crisp vertical column per weekly run, showing peak/best value + RPM).
+ */
+export function buildAllWeeksColumnSeries(reports = [], paramKey) {
+  if (!reports || !reports.length) {
+    return { rows: [], overallMean: null, totalWeeks: 0 };
+  }
+
+  const ordered = sortReportsChronologically(reports);
+  const rows = ordered.map((r, idx) => {
+    const { monthShort, year } = getReportDateParts(r);
+    const pts = (r.points || [])
+      .map((p) => ({ rpm: p.rpm, val: p[paramKey] }))
+      .filter((x) => x.val !== null && x.val !== undefined && Number.isFinite(x.val));
+
+    let chosen = null;
+    if (pts.length > 0) {
+      chosen =
+        paramKey === 'bsfc'
+          ? pts.reduce((a, b) => (b.val < a.val ? b : a))
+          : pts.reduce((a, b) => (b.val > a.val ? b : a));
+    }
+
+    const eng = r.metadata?.engineNumber || '';
+    const shortYear = String(year).slice(-2);
+    return {
+      id: r._id || `${r.machineId}_${r.weekLabel}_${idx}`,
+      xLabel: `${r.weekLabel}'${shortYear}`,
+      fullLabel: `${r.weekLabel} (${monthShort} ${year})${eng ? ` • ${eng}` : ''}`,
+      weekLabel: r.weekLabel,
+      engineNumber: eng,
+      value: chosen ? Math.round(chosen.val * 100) / 100 : null,
+      rpm: chosen?.rpm ?? null,
+      isLatest: idx === ordered.length - 1,
+    };
+  });
+
+  const validVals = rows.map((r) => r.value).filter((v) => v !== null && Number.isFinite(v));
+  const overallMean = validVals.length
+    ? Math.round((validVals.reduce((a, b) => a + b, 0) / validVals.length) * 100) / 100
+    : null;
+
+  return { rows, overallMean, totalWeeks: rows.length };
+}

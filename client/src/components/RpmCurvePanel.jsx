@@ -20,12 +20,15 @@ import {
   generateDynamicInsight,
   selectDisplaySeries,
   sampleColumnData,
+  buildAllWeeksColumnSeries,
 } from '../utils/chartHelpers.js';
 import {
   CompactCurveTooltip,
   CompactLegendStrip,
   CompareModeToggle,
   ChartTypeToggle,
+  WeeklyColumnChart,
+  WeeklyLegendStrip,
 } from './CurveShared.jsx';
 
 export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, onOpenTargets }) {
@@ -67,10 +70,19 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
   const isPowerChart = paramKey === 'power' || paramKey === 'correctedPower';
   const isTorqueChart = paramKey === 'torque' || paramKey === 'correctedTorque';
   const isColumn = chartType === 'column';
+  const isWeekly = chartType === 'weekly';
   const chartData = useMemo(
     () => (isColumn ? sampleColumnData(data, 13) : data),
     [data, isColumn]
   );
+  const weeklyData = useMemo(
+    () => (isWeekly ? buildAllWeeksColumnSeries(reports, paramKey) : { rows: [], overallMean: null, totalWeeks: 0 }),
+    [reports, paramKey, isWeekly]
+  );
+  const colScrollMinWidth =
+    isColumn && visibleSeries.length > 6
+      ? Math.max(780, chartData.length * visibleSeries.length * 12)
+      : undefined;
 
   if (!reports || reports.length === 0) {
     return (
@@ -102,11 +114,13 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
 
             <div className="flex flex-wrap items-center gap-2">
               <ChartTypeToggle chartType={chartType} onChange={setChartType} />
-              <CompareModeToggle
-                compareMode={compareMode}
-                onChange={setCompareMode}
-                totalRuns={reports.length}
-              />
+              {!isWeekly && (
+                <CompareModeToggle
+                  compareMode={compareMode}
+                  onChange={setCompareMode}
+                  totalRuns={reports.length}
+                />
+              )}
               <button
                 onClick={() => setShowMean((v) => !v)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
@@ -139,216 +153,244 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
             </div>
           </div>
 
-          <div className="mt-4 h-[380px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={chartData}
-                margin={{ top: 12, right: 20, left: 6, bottom: 12 }}
-                barCategoryGap="18%"
-                barGap={2}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                {isColumn ? (
-                  <XAxis
-                    dataKey="rpm"
-                    tick={{ fontSize: 11, fill: tickFill }}
-                    label={{
-                      value: 'Engine Speed (RPM)',
-                      position: 'insideBottom',
-                      offset: -6,
-                      style: { fontSize: 11, fontWeight: 600, fill: tickFill },
-                    }}
-                  />
-                ) : (
-                  <XAxis
-                    dataKey="rpm"
-                    type="number"
-                    domain={['dataMin', 'dataMax']}
-                    tickCount={12}
-                    tick={{ fontSize: 11, fill: tickFill }}
-                    label={{
-                      value: 'Engine Speed (RPM)',
-                      position: 'insideBottom',
-                      offset: -6,
-                      style: { fontSize: 11, fontWeight: 600, fill: tickFill },
-                    }}
-                  />
-                )}
-                <YAxis
-                  tick={{ fontSize: 11, fill: tickFill }}
-                  width={54}
-                  domain={['auto', 'auto']}
-                  label={{
-                    value: `${paramMeta?.shortLabel || 'Value'}${unit && unit !== '#' ? ` (${unit})` : ''}`,
-                    angle: -90,
-                    position: 'insideLeft',
-                    offset: 4,
-                    style: { fontSize: 11, fontWeight: 600, fill: tickFill },
-                  }}
+          {isWeekly ? (
+            <>
+              <div className="mt-4">
+                <WeeklyColumnChart
+                  rows={weeklyData.rows}
+                  overallMean={weeklyData.overallMean}
+                  paramKey={paramKey}
+                  unit={unit}
+                  isDark={isDark}
+                  showMean={showMean}
+                  showSpec={showSpecBands}
+                  targetSpec={targetSpec}
+                  heightClass="h-[380px]"
+                  yAxisLabel={`${paramMeta?.shortLabel || 'Value'}${unit && unit !== '#' ? ` (${unit})` : ''}`}
                 />
-                <Tooltip content={<CompactCurveTooltip unit={unit} totalRuns={totalRuns} />} />
-
-                {showSpecBands && targetSpec && isPowerChart && (
-                  <>
-                    {!isColumn && (
-                      <ReferenceArea
-                        x1={targetSpec.powerBandMinRpm}
-                        x2={targetSpec.powerBandMaxRpm}
-                        y1={targetSpec.powerLowerBand}
-                        y2={targetSpec.powerUpperBand}
-                        fill="#10b981"
-                        fillOpacity={0.14}
-                        stroke="#10b981"
-                        strokeDasharray="3 3"
-                      />
-                    )}
-                    <ReferenceLine
-                      y={targetSpec.powerLowerBand}
-                      stroke="#10b981"
-                      strokeDasharray="5 4"
-                      strokeWidth={1.8}
-                      label={{
-                        value: `Target >${targetSpec.powerLowerBand} kW (${targetSpec.powerBandMinRpm}–${targetSpec.powerBandMaxRpm})`,
-                        position: 'insideTopLeft',
-                        fontSize: 10,
-                        fill: '#10b981',
-                      }}
-                    />
-                    {targetSpec.declaredMaxPower && (
-                      <ReferenceLine
-                        y={targetSpec.declaredMaxPower}
-                        stroke="#059669"
-                        strokeDasharray="3 3"
+              </div>
+              <WeeklyLegendStrip
+                totalWeeks={weeklyData.totalWeeks}
+                showMean={showMean}
+                latestLabel={latestSeries?.shortLabel}
+              />
+            </>
+          ) : (
+            <>
+              <div className="mt-4 h-[380px] w-full overflow-x-auto">
+                <div className="h-full w-full" style={colScrollMinWidth ? { minWidth: `${colScrollMinWidth}px` } : undefined}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart
+                      data={chartData}
+                      margin={{ top: 12, right: 20, left: 6, bottom: 12 }}
+                      barCategoryGap="18%"
+                      barGap={2}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                      {isColumn ? (
+                        <XAxis
+                          dataKey="rpm"
+                          tick={{ fontSize: 11, fill: tickFill }}
+                          label={{
+                            value: 'Engine Speed (RPM)',
+                            position: 'insideBottom',
+                            offset: -6,
+                            style: { fontSize: 11, fontWeight: 600, fill: tickFill },
+                          }}
+                        />
+                      ) : (
+                        <XAxis
+                          dataKey="rpm"
+                          type="number"
+                          domain={['dataMin', 'dataMax']}
+                          tickCount={12}
+                          tick={{ fontSize: 11, fill: tickFill }}
+                          label={{
+                            value: 'Engine Speed (RPM)',
+                            position: 'insideBottom',
+                            offset: -6,
+                            style: { fontSize: 11, fontWeight: 600, fill: tickFill },
+                          }}
+                        />
+                      )}
+                      <YAxis
+                        tick={{ fontSize: 11, fill: tickFill }}
+                        width={54}
+                        domain={['auto', 'auto']}
                         label={{
-                          value: `Declared ${targetSpec.declaredMaxPower} kW`,
-                          position: 'insideBottomLeft',
-                          fontSize: 10,
-                          fill: '#059669',
+                          value: `${paramMeta?.shortLabel || 'Value'}${unit && unit !== '#' ? ` (${unit})` : ''}`,
+                          angle: -90,
+                          position: 'insideLeft',
+                          offset: 4,
+                          style: { fontSize: 11, fontWeight: 600, fill: tickFill },
                         }}
                       />
-                    )}
-                  </>
-                )}
+                      <Tooltip content={<CompactCurveTooltip unit={unit} totalRuns={totalRuns} />} />
 
-                {showSpecBands && targetSpec && isTorqueChart && (
-                  <>
-                    {!isColumn && (
-                      <ReferenceArea
-                        x1={targetSpec.torqueBandMinRpm}
-                        x2={targetSpec.torqueBandMaxRpm}
-                        y1={targetSpec.torqueLowerBand}
-                        y2={targetSpec.torqueUpperBand}
-                        fill="#8b5cf6"
-                        fillOpacity={0.13}
-                        stroke="#8b5cf6"
-                        strokeDasharray="3 3"
-                      />
-                    )}
-                    <ReferenceLine
-                      y={targetSpec.torqueLowerBand}
-                      stroke="#8b5cf6"
-                      strokeDasharray="5 4"
-                      strokeWidth={1.8}
-                      label={{
-                        value: `Target >${targetSpec.torqueLowerBand} Nm (${targetSpec.torqueBandMinRpm}–${targetSpec.torqueBandMaxRpm})`,
-                        position: 'insideTopLeft',
-                        fontSize: 10,
-                        fill: '#8b5cf6',
-                      }}
-                    />
-                    {targetSpec.declaredMaxTorque && (
-                      <ReferenceLine
-                        y={targetSpec.declaredMaxTorque}
-                        stroke="#6d28d9"
-                        strokeDasharray="3 3"
-                        label={{
-                          value: `Declared ${targetSpec.declaredMaxTorque} Nm`,
-                          position: 'insideBottomLeft',
-                          fontSize: 10,
-                          fill: '#7c3aed',
-                        }}
-                      />
-                    )}
-                  </>
-                )}
+                      {showSpecBands && targetSpec && isPowerChart && (
+                        <>
+                          {!isColumn && (
+                            <ReferenceArea
+                              x1={targetSpec.powerBandMinRpm}
+                              x2={targetSpec.powerBandMaxRpm}
+                              y1={targetSpec.powerLowerBand}
+                              y2={targetSpec.powerUpperBand}
+                              fill="#10b981"
+                              fillOpacity={0.14}
+                              stroke="#10b981"
+                              strokeDasharray="3 3"
+                            />
+                          )}
+                          <ReferenceLine
+                            y={targetSpec.powerLowerBand}
+                            stroke="#10b981"
+                            strokeDasharray="5 4"
+                            strokeWidth={1.8}
+                            label={{
+                              value: `Target >${targetSpec.powerLowerBand} kW (${targetSpec.powerBandMinRpm}–${targetSpec.powerBandMaxRpm})`,
+                              position: 'insideTopLeft',
+                              fontSize: 10,
+                              fill: '#10b981',
+                            }}
+                          />
+                          {targetSpec.declaredMaxPower && (
+                            <ReferenceLine
+                              y={targetSpec.declaredMaxPower}
+                              stroke="#059669"
+                              strokeDasharray="3 3"
+                              label={{
+                                value: `Declared ${targetSpec.declaredMaxPower} kW`,
+                                position: 'insideBottomLeft',
+                                fontSize: 10,
+                                fill: '#059669',
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
 
-                {showSpecBands && paramKey === 'exGasTemp' && (
-                  <ReferenceLine
-                    y={890}
-                    stroke="#dc2626"
-                    strokeDasharray="4 4"
-                    label={{ value: 'Thermal Limit 890 °C', position: 'insideTopLeft', fontSize: 10, fill: '#ef4444' }}
-                  />
-                )}
+                      {showSpecBands && targetSpec && isTorqueChart && (
+                        <>
+                          {!isColumn && (
+                            <ReferenceArea
+                              x1={targetSpec.torqueBandMinRpm}
+                              x2={targetSpec.torqueBandMaxRpm}
+                              y1={targetSpec.torqueLowerBand}
+                              y2={targetSpec.torqueUpperBand}
+                              fill="#8b5cf6"
+                              fillOpacity={0.13}
+                              stroke="#8b5cf6"
+                              strokeDasharray="3 3"
+                            />
+                          )}
+                          <ReferenceLine
+                            y={targetSpec.torqueLowerBand}
+                            stroke="#8b5cf6"
+                            strokeDasharray="5 4"
+                            strokeWidth={1.8}
+                            label={{
+                              value: `Target >${targetSpec.torqueLowerBand} Nm (${targetSpec.torqueBandMinRpm}–${targetSpec.torqueBandMaxRpm})`,
+                              position: 'insideTopLeft',
+                              fontSize: 10,
+                              fill: '#8b5cf6',
+                            }}
+                          />
+                          {targetSpec.declaredMaxTorque && (
+                            <ReferenceLine
+                              y={targetSpec.declaredMaxTorque}
+                              stroke="#6d28d9"
+                              strokeDasharray="3 3"
+                              label={{
+                                value: `Declared ${targetSpec.declaredMaxTorque} Nm`,
+                                position: 'insideBottomLeft',
+                                fontSize: 10,
+                                fill: '#7c3aed',
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
 
-                {showSpecBands && paramKey === 'waterTempIn' && (
-                  <ReferenceArea y1={80} y2={84} fill="#0284c7" fillOpacity={0.1} stroke="#0284c7" strokeDasharray="3 3" />
-                )}
+                      {showSpecBands && paramKey === 'exGasTemp' && (
+                        <ReferenceLine
+                          y={890}
+                          stroke="#dc2626"
+                          strokeDasharray="4 4"
+                          label={{ value: 'Thermal Limit 890 °C', position: 'insideTopLeft', fontSize: 10, fill: '#ef4444' }}
+                        />
+                      )}
 
-                {isBandMode && !isColumn && (
-                  <Area
-                    type="monotone"
-                    dataKey="_range"
-                    name={`Range (${totalRuns} runs)`}
-                    fill={isDark ? '#38bdf8' : '#0072CE'}
-                    fillOpacity={isDark ? 0.16 : 0.13}
-                    stroke="none"
-                    isAnimationActive={false}
-                  />
-                )}
+                      {showSpecBands && paramKey === 'waterTempIn' && (
+                        <ReferenceArea y1={80} y2={84} fill="#0284c7" fillOpacity={0.1} stroke="#0284c7" strokeDasharray="3 3" />
+                      )}
 
-                {visibleSeries.map((s) =>
-                  isColumn ? (
-                    <Bar
-                      key={s.key}
-                      dataKey={s.key}
-                      name={s.label}
-                      fill={s.color}
-                      radius={[4, 4, 0, 0]}
-                      maxBarSize={22}
-                      isAnimationActive={false}
-                    />
-                  ) : (
-                    <Line
-                      key={s.key}
-                      type="monotone"
-                      dataKey={s.key}
-                      name={s.label}
-                      stroke={s.color}
-                      strokeWidth={s.strokeWidth || 2}
-                      strokeOpacity={compareMode === 'all' && totalRuns > 6 && s.role !== 'latest' ? 0.65 : 1}
-                      dot={s.role === 'latest' && totalRuns <= 6 ? { r: 2.5 } : false}
-                      activeDot={{ r: 5 }}
-                      connectNulls
-                      isAnimationActive={totalRuns <= 8}
-                    />
-                  )
-                )}
+                      {isBandMode && !isColumn && (
+                        <Area
+                          type="monotone"
+                          dataKey="_range"
+                          name={`Range (${totalRuns} runs)`}
+                          fill={isDark ? '#38bdf8' : '#0072CE'}
+                          fillOpacity={isDark ? 0.16 : 0.13}
+                          stroke="none"
+                          isAnimationActive={false}
+                        />
+                      )}
 
-                {showMean && totalRuns > 1 && (
-                  <Line
-                    type="monotone"
-                    dataKey="_mean"
-                    name="Selected Mean"
-                    stroke={meanStroke}
-                    strokeWidth={2.2}
-                    strokeDasharray="6 4"
-                    dot={false}
-                    connectNulls
-                    isAnimationActive={false}
-                  />
-                )}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-          <CompactLegendStrip
-            isBandMode={isBandMode}
-            visibleSeries={visibleSeries}
-            totalRuns={totalRuns}
-            showMean={showMean}
-            latestSeries={latestSeries}
-            prevSeries={prevSeries}
-          />
+                      {visibleSeries.map((s) =>
+                        isColumn ? (
+                          <Bar
+                            key={s.key}
+                            dataKey={s.key}
+                            name={s.label}
+                            fill={s.color}
+                            radius={[4, 4, 0, 0]}
+                            maxBarSize={22}
+                            isAnimationActive={false}
+                          />
+                        ) : (
+                          <Line
+                            key={s.key}
+                            type="monotone"
+                            dataKey={s.key}
+                            name={s.label}
+                            stroke={s.color}
+                            strokeWidth={s.strokeWidth || 2}
+                            strokeOpacity={compareMode === 'all' && totalRuns > 6 && s.role !== 'latest' ? 0.65 : 1}
+                            dot={s.role === 'latest' && totalRuns <= 6 ? { r: 2.5 } : false}
+                            activeDot={{ r: 5 }}
+                            connectNulls
+                            isAnimationActive={totalRuns <= 8}
+                          />
+                        )
+                      )}
+
+                      {showMean && totalRuns > 1 && (
+                        <Line
+                          type="monotone"
+                          dataKey="_mean"
+                          name="Selected Mean"
+                          stroke={meanStroke}
+                          strokeWidth={2.2}
+                          strokeDasharray="6 4"
+                          dot={false}
+                          connectNulls
+                          isAnimationActive={false}
+                        />
+                      )}
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+              <CompactLegendStrip
+                isBandMode={isBandMode}
+                visibleSeries={visibleSeries}
+                totalRuns={totalRuns}
+                showMean={showMean}
+                latestSeries={latestSeries}
+                prevSeries={prevSeries}
+              />
+            </>
+          )}
         </div>
 
         <aside className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs lg:col-span-4 dark:border-slate-800 dark:bg-slate-900">
