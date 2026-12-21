@@ -1,18 +1,31 @@
 import React, { useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
-  LineChart,
+  ComposedChart,
+  Area,
+  Bar,
   Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ReferenceLine,
   ReferenceArea,
 } from 'recharts';
 import { HelpCircle, Maximize2, Search, SlidersHorizontal, CheckCircle2, Target } from 'lucide-react';
-import { buildRpmComparisonSeries, generateDynamicInsight } from '../utils/chartHelpers.js';
+import {
+  buildRpmComparisonSeries,
+  generateDynamicInsight,
+  selectDisplaySeries,
+  getLatestParamStats,
+  sampleColumnData,
+} from '../utils/chartHelpers.js';
+import {
+  CompactCurveTooltip,
+  CompactLegendStrip,
+  CompareModeToggle,
+  ChartTypeToggle,
+} from './CurveShared.jsx';
 
 // Exact Excel report order & column keys from Power -> Atmospheric Press (20 parameters)
 const REPORT_ORDER_KEYS = [
@@ -52,12 +65,33 @@ function getTargetBadgeForParam(key, targetSpec) {
   return null;
 }
 
-function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, targetSpec, onExpand }) {
+function ComparisonCard({
+  index,
+  reports,
+  param,
+  isDark,
+  showMean,
+  showSpec,
+  compareMode,
+  chartType,
+  targetSpec,
+  onExpand,
+}) {
   const [showHelp, setShowHelp] = useState(false);
 
   const { data, seriesMeta } = useMemo(
     () => buildRpmComparisonSeries(reports, param.key),
     [reports, param.key]
+  );
+
+  const { isBandMode, visibleSeries, latestSeries, prevSeries, totalRuns } = useMemo(
+    () => selectDisplaySeries(seriesMeta, compareMode),
+    [seriesMeta, compareMode]
+  );
+
+  const latestStat = useMemo(
+    () => getLatestParamStats(seriesMeta, param.key),
+    [seriesMeta, param.key]
   );
 
   const insight = useMemo(
@@ -67,15 +101,21 @@ function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, tar
 
   const gridStroke = isDark ? '#1e293b' : '#f1f5f9';
   const tickFill = isDark ? '#94a3b8' : '#64748b';
-  const meanStroke = isDark ? '#f8fafc' : '#0f172a';
+  const meanStroke = isDark ? '#e2e8f0' : '#334155';
   const targetBadge = showSpec ? getTargetBadgeForParam(param.key, targetSpec) : null;
 
   const isPowerChart = param.key === 'power' || param.key === 'correctedPower';
   const isTorqueChart = param.key === 'torque' || param.key === 'correctedTorque';
+  const unitDisplay = param.unit && param.unit !== '#' ? param.unit : '';
+  const isColumn = chartType === 'column';
+  const chartData = useMemo(
+    () => (isColumn ? sampleColumnData(data, 10) : data),
+    [data, isColumn]
+  );
 
   return (
     <div
-      style={{ animationDelay: `${Math.min(index * 35, 350)}ms` }}
+      style={{ animationDelay: `${Math.min(index * 30, 300)}ms` }}
       className="card-3d animate-fade-up flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
     >
       <div className="flex items-start justify-between gap-2">
@@ -93,11 +133,17 @@ function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, tar
                   {targetBadge}
                 </span>
               )}
+              {latestStat && (
+                <span className="rounded-md bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0072CE] ring-1 ring-blue-200/70 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
+                  {param.key === 'bsfc' ? 'Best' : 'Latest'}: {latestStat.latestValue}
+                  {unitDisplay ? ` ${unitDisplay}` : ''}
+                </span>
+              )}
             </div>
             <h4 className="text-sm font-bold text-slate-900 dark:text-white">
               RPM vs {param.label}{' '}
-              {param.unit && param.unit !== '#' && (
-                <span className="font-normal text-slate-500 dark:text-slate-400">({param.unit})</span>
+              {unitDisplay && (
+                <span className="font-normal text-slate-500 dark:text-slate-400">({unitDisplay})</span>
               )}
             </h4>
           </div>
@@ -138,35 +184,37 @@ function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, tar
         </div>
       )}
 
-      <div className="mt-3 h-[230px] w-full">
+      <div className="mt-3 h-[235px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={data} margin={{ top: 10, right: 12, left: -8, bottom: 4 }}>
+          <ComposedChart
+            data={chartData}
+            margin={{ top: 10, right: 12, left: -8, bottom: 2 }}
+            barCategoryGap="18%"
+            barGap={2}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-            <XAxis dataKey="rpm" type="number" domain={['dataMin', 'dataMax']} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
+            {isColumn ? (
+              <XAxis dataKey="rpm" tick={{ fontSize: 10, fill: tickFill }} />
+            ) : (
+              <XAxis dataKey="rpm" type="number" domain={['dataMin', 'dataMax']} tickCount={7} tick={{ fontSize: 10, fill: tickFill }} />
+            )}
             <YAxis tick={{ fontSize: 10, fill: tickFill }} domain={['auto', 'auto']} width={52} />
-            <Tooltip
-              contentStyle={{
-                borderRadius: '12px',
-                fontSize: '11px',
-                backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                borderColor: isDark ? '#334155' : '#e2e8f0',
-                color: isDark ? '#f8fafc' : '#0f172a',
-              }}
-            />
-            <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '4px' }} />
+            <Tooltip content={<CompactCurveTooltip unit={param.unit} totalRuns={totalRuns} />} />
 
             {showSpec && targetSpec && isPowerChart && (
               <>
-                <ReferenceArea
-                  x1={targetSpec.powerBandMinRpm}
-                  x2={targetSpec.powerBandMaxRpm}
-                  y1={targetSpec.powerLowerBand}
-                  y2={targetSpec.powerUpperBand}
-                  fill="#10b981"
-                  fillOpacity={0.14}
-                  stroke="#10b981"
-                  strokeDasharray="3 3"
-                />
+                {!isColumn && (
+                  <ReferenceArea
+                    x1={targetSpec.powerBandMinRpm}
+                    x2={targetSpec.powerBandMaxRpm}
+                    y1={targetSpec.powerLowerBand}
+                    y2={targetSpec.powerUpperBand}
+                    fill="#10b981"
+                    fillOpacity={0.14}
+                    stroke="#10b981"
+                    strokeDasharray="3 3"
+                  />
+                )}
                 <ReferenceLine
                   y={targetSpec.powerLowerBand}
                   stroke="#10b981"
@@ -184,16 +232,18 @@ function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, tar
 
             {showSpec && targetSpec && isTorqueChart && (
               <>
-                <ReferenceArea
-                  x1={targetSpec.torqueBandMinRpm}
-                  x2={targetSpec.torqueBandMaxRpm}
-                  y1={targetSpec.torqueLowerBand}
-                  y2={targetSpec.torqueUpperBand}
-                  fill="#8b5cf6"
-                  fillOpacity={0.13}
-                  stroke="#8b5cf6"
-                  strokeDasharray="3 3"
-                />
+                {!isColumn && (
+                  <ReferenceArea
+                    x1={targetSpec.torqueBandMinRpm}
+                    x2={targetSpec.torqueBandMaxRpm}
+                    y1={targetSpec.torqueLowerBand}
+                    y2={targetSpec.torqueUpperBand}
+                    fill="#8b5cf6"
+                    fillOpacity={0.13}
+                    stroke="#8b5cf6"
+                    strokeDasharray="3 3"
+                  />
+                )}
                 <ReferenceLine
                   y={targetSpec.torqueLowerBand}
                   stroke="#8b5cf6"
@@ -218,37 +268,72 @@ function ComparisonCard({ index, reports, param, isDark, showMean, showSpec, tar
               />
             )}
 
-            {seriesMeta.map((s) => (
-              <Line
-                key={s.key}
+            {isBandMode && !isColumn && (
+              <Area
                 type="monotone"
-                dataKey={s.key}
-                name={s.label}
-                stroke={s.color}
-                strokeWidth={2}
-                dot={{ r: 2 }}
-                activeDot={{ r: 4 }}
-                connectNulls
-                isAnimationActive={true}
-                animationDuration={650}
+                dataKey="_range"
+                name={`Range (${totalRuns} runs)`}
+                fill={isDark ? '#38bdf8' : '#0072CE'}
+                fillOpacity={isDark ? 0.16 : 0.13}
+                stroke="none"
+                isAnimationActive={false}
               />
-            ))}
+            )}
 
-            {showMean && seriesMeta.length > 1 && (
+            {visibleSeries.map((s) =>
+              isColumn ? (
+                <Bar
+                  key={s.key}
+                  dataKey={s.key}
+                  name={s.shortLabel}
+                  fill={s.color}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={18}
+                  isAnimationActive={false}
+                />
+              ) : (
+                <Line
+                  key={s.key}
+                  type="monotone"
+                  dataKey={s.key}
+                  name={s.shortLabel}
+                  stroke={s.color}
+                  strokeWidth={s.strokeWidth || 2}
+                  strokeOpacity={compareMode === 'all' && totalRuns > 6 && s.role !== 'latest' ? 0.65 : 1}
+                  dot={s.role === 'latest' && totalRuns <= 6 ? { r: 2 } : false}
+                  activeDot={{ r: 4 }}
+                  connectNulls
+                  isAnimationActive={totalRuns <= 8}
+                  animationDuration={500}
+                />
+              )
+            )}
+
+            {showMean && totalRuns > 1 && (
               <Line
                 type="monotone"
                 dataKey="_mean"
                 name="Mean"
                 stroke={meanStroke}
-                strokeWidth={2}
+                strokeWidth={1.8}
                 strokeDasharray="5 3"
                 dot={false}
                 connectNulls
+                isAnimationActive={false}
               />
             )}
-          </LineChart>
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
+
+      <CompactLegendStrip
+        isBandMode={isBandMode}
+        visibleSeries={visibleSeries}
+        totalRuns={totalRuns}
+        showMean={showMean}
+        latestSeries={latestSeries}
+        prevSeries={prevSeries}
+      />
     </div>
   );
 }
@@ -264,8 +349,10 @@ export default function AllParametersGrid({
 }) {
   const [category, setCategory] = useState('ALL');
   const [search, setSearch] = useState('');
-  const [showMean, setShowMean] = useState(false);
+  const [showMean, setShowMean] = useState(true);
   const [showSpec, setShowSpec] = useState(true);
+  const [compareMode, setCompareMode] = useState('smart');
+  const [chartType, setChartType] = useState('line');
 
   const paramMap = useMemo(
     () => new Map(parameters.map((p) => [p.key, p])),
@@ -336,6 +423,14 @@ export default function AllParametersGrid({
             />
           </div>
 
+          <ChartTypeToggle chartType={chartType} onChange={setChartType} />
+
+          <CompareModeToggle
+            compareMode={compareMode}
+            onChange={setCompareMode}
+            totalRuns={reports.length}
+          />
+
           <button
             onClick={() => setShowMean((v) => !v)}
             className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
@@ -387,6 +482,8 @@ export default function AllParametersGrid({
             isDark={isDark}
             showMean={showMean}
             showSpec={showSpec}
+            compareMode={compareMode}
+            chartType={chartType}
             targetSpec={targetSpec}
             onExpand={onSelectParam}
           />

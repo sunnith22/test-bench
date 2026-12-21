@@ -51,29 +51,44 @@ export function getSeriesLabel(report, multiMachine) {
   return `${prefix}${report.weekLabel} (${monthShort} ${year})${eng}`;
 }
 
+export function sortReportsChronologically(reports = []) {
+  return [...reports].sort((a, b) => {
+    const da = getReportDateParts(a);
+    const db = getReportDateParts(b);
+    if (da.year !== db.year) return da.year - db.year;
+    if ((a.weekNumber || 0) !== (b.weekNumber || 0)) return (a.weekNumber || 0) - (b.weekNumber || 0);
+    const ta = a.metadata?.testingDate || '';
+    const tb = b.metadata?.testingDate || '';
+    if (ta !== tb) return ta.localeCompare(tb);
+    return (a.fileName || '').localeCompare(b.fileName || '');
+  });
+}
+
 export function buildRpmComparisonSeries(reports, paramKey) {
   if (!reports || reports.length === 0) return { data: [], seriesMeta: [] };
 
-  const multiMachine = new Set(reports.map((r) => r.machineId)).size > 1;
+  const ordered = sortReportsChronologically(reports);
+  const multiMachine = new Set(ordered.map((r) => r.machineId)).size > 1;
   const rpmSet = new Set();
-  reports.forEach((r) => {
+  ordered.forEach((r) => {
     (r.points || []).forEach((pt) => {
       if (pt.rpm !== null && pt.rpm !== undefined) rpmSet.add(pt.rpm);
     });
   });
 
   const rpms = Array.from(rpmSet).sort((a, b) => a - b);
-  const seriesMeta = reports.map((r, idx) => ({
+  const seriesMeta = ordered.map((r, idx) => ({
     id: r._id || `${r.machineId}_${r.weekLabel}_${idx}`,
     key: `s_${idx}`,
     label: getSeriesLabel(r, multiMachine),
+    shortLabel: `${r.weekLabel}${r.metadata?.engineNumber ? ` • ${r.metadata.engineNumber}` : ''}`,
     machineId: r.machineId,
     weekLabel: r.weekLabel,
     color: SERIES_PALETTE[idx % SERIES_PALETTE.length],
     report: r,
   }));
 
-  const lookupMaps = reports.map((r) => {
+  const lookupMaps = ordered.map((r) => {
     const m = new Map();
     (r.points || []).forEach((pt) => m.set(pt.rpm, pt[paramKey]));
     return m;
@@ -91,9 +106,12 @@ export function buildRpmComparisonSeries(reports, paramKey) {
     });
     if (values.length > 0) {
       const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      const min = Math.round(Math.min(...values) * 100) / 100;
+      const max = Math.round(Math.max(...values) * 100) / 100;
       row._mean = Math.round(mean * 100) / 100;
-      row._min = Math.min(...values);
-      row._max = Math.max(...values);
+      row._min = min;
+      row._max = max;
+      row._range = [min, max];
     }
     return row;
   });
@@ -221,4 +239,91 @@ export function downloadReportCsv(report) {
   a.download = `Machine_${report.machineId}_${report.weekLabel}_${report.metadata?.engineNumber || 'report'}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Selects which runs to draw based on run count and compareMode ('smart' | 'recent5' | 'all').
+ * In 'smart' mode when >5 runs exist, summarizes all runs into a Min-Max band + Mean
+ * while highlighting the Latest and Previous runs for crystal-clear readability.
+ */
+export function selectDisplaySeries(seriesMeta = [], compareMode = 'smart') {
+  const totalRuns = seriesMeta.length;
+  if (totalRuns === 0) {
+    return { isBandMode: false, visibleSeries: [], latestSeries: null, prevSeries: null, totalRuns: 0 };
+  }
+
+  const latestSeries = seriesMeta[totalRuns - 1];
+  const prevSeries = totalRuns > 1 ? seriesMeta[totalRuns - 2] : null;
+
+  if (compareMode === 'smart' && totalRuns > 5) {
+    const highlighted = [];
+    if (prevSeries) {
+      highlighted.push({ ...prevSeries, color: '#F58220', role: 'prev', strokeWidth: 2 });
+    }
+    highlighted.push({ ...latestSeries, color: '#0072CE', role: 'latest', strokeWidth: 2.8 });
+    return {
+      isBandMode: true,
+      visibleSeries: highlighted,
+      latestSeries: highlighted[highlighted.length - 1],
+      prevSeries: prevSeries ? highlighted[0] : null,
+      totalRuns,
+    };
+  }
+
+  if (compareMode === 'recent5' && totalRuns > 5) {
+    return {
+      isBandMode: false,
+      visibleSeries: seriesMeta.slice(-5).map((s, idx, arr) => ({
+        ...s,
+        color: SERIES_PALETTE[idx % SERIES_PALETTE.length],
+        role: idx === arr.length - 1 ? 'latest' : 'normal',
+        strokeWidth: idx === arr.length - 1 ? 2.6 : 1.9,
+      })),
+      latestSeries,
+      prevSeries,
+      totalRuns,
+    };
+  }
+
+  return {
+    isBandMode: false,
+    visibleSeries: seriesMeta.map((s, idx) => ({
+      ...s,
+      role: idx === totalRuns - 1 ? 'latest' : 'normal',
+      strokeWidth: totalRuns > 6 ? 1.5 : 2.1,
+    })),
+    latestSeries,
+    prevSeries,
+    totalRuns,
+  };
+}
+
+export function getLatestParamStats(seriesMeta = [], paramKey) {
+  if (!seriesMeta.length) return null;
+  const latest = seriesMeta[seriesMeta.length - 1]?.report;
+  const vals = (latest?.points || [])
+    .map((p) => p[paramKey])
+    .filter((v) => v !== null && v !== undefined && Number.isFinite(v));
+  if (!vals.length) return null;
+  const value = paramKey === 'bsfc' ? Math.min(...vals) : Math.max(...vals);
+  return {
+    latestValue: Math.round(value * 100) / 100,
+    latestLabel: seriesMeta[seriesMeta.length - 1].shortLabel,
+  };
+}
+
+/**
+ * Downsamples dense 100-RPM points into evenly spaced RPM checkpoints for Column charts
+ * so grouped columns stay wide and readable instead of shrinking into thin hairlines.
+ */
+export function sampleColumnData(data = [], maxBuckets = 10) {
+  if (!data || data.length <= maxBuckets) return data;
+  const step = (data.length - 1) / (maxBuckets - 1);
+  const picked = new Set([0, data.length - 1]);
+  for (let i = 1; i < maxBuckets - 1; i++) {
+    picked.add(Math.round(i * step));
+  }
+  return Array.from(picked)
+    .sort((a, b) => a - b)
+    .map((idx) => data[idx]);
 }

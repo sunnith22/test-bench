@@ -42,12 +42,12 @@ export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('tnga_theme') || 'light');
 
   // Filters
-  const [selectedMachine, setSelectedMachine] = useState('101');
+  const [selectedMachine, setSelectedMachine] = useState('');
   const [selectedYear, setSelectedYear] = useState('ALL');
   const [selectedMonth, setSelectedMonth] = useState('ALL');
   const [selectedEngineCode, setSelectedEngineCode] = useState('ALL');
   const [selectedEngineNo, setSelectedEngineNo] = useState('ALL');
-  const [selectedWeeks, setSelectedWeeks] = useState([]); // empty = All weeks
+  const [selectedWeeks, setSelectedWeeks] = useState([]); // empty = All weeks (keys: "year-weekNumber")
   const [selectedParamKey, setSelectedParamKey] = useState('power');
   const [activeTab, setActiveTab] = useState('grid');
 
@@ -76,7 +76,7 @@ export default function App() {
       setTargets(t || {});
 
       const machineIds = (m.machines || []).map((x) => x.machineId);
-      if (machineIds.length && !machineIds.includes(selectedMachine) && selectedMachine !== 'ALL') {
+      if (machineIds.length && (!selectedMachine || !machineIds.includes(selectedMachine))) {
         setSelectedMachine(machineIds[0]);
       }
     } catch (err) {
@@ -107,9 +107,9 @@ export default function App() {
     };
   }, [loadAll]);
 
-  // Step 1: Machine scope
+  // Step 1: Machine scope (always scoped to a specific machine folder)
   const machineScopedReports = useMemo(() => {
-    if (selectedMachine === 'ALL') return allReports;
+    if (!selectedMachine) return [];
     return allReports.filter((r) => r.machineId === selectedMachine);
   }, [allReports, selectedMachine]);
 
@@ -170,26 +170,34 @@ export default function App() {
     const map = new Map();
     preWeekFiltered.forEach((r) => {
       const { monthShort, year } = getReportDateParts(r);
-      if (!map.has(r.weekNumber)) {
-        map.set(r.weekNumber, {
+      const weekKey = `${year}-${r.weekNumber}`;
+      if (!map.has(weekKey)) {
+        map.set(weekKey, {
+          weekKey,
+          year,
           weekNumber: r.weekNumber,
           weekLabel: r.weekLabel,
           hint: `${monthShort} ${year}`,
         });
       }
     });
-    return Array.from(map.values()).sort((a, b) => a.weekNumber - b.weekNumber);
+    return Array.from(map.values()).sort(
+      (a, b) => a.year - b.year || a.weekNumber - b.weekNumber
+    );
   }, [preWeekFiltered]);
 
   const filteredReports = useMemo(() => {
     if (!selectedWeeks.length) return preWeekFiltered;
     const weekSet = new Set(selectedWeeks);
-    return preWeekFiltered.filter((r) => weekSet.has(r.weekNumber));
+    return preWeekFiltered.filter((r) => {
+      const { year } = getReportDateParts(r);
+      return weekSet.has(`${year}-${r.weekNumber}`);
+    });
   }, [preWeekFiltered, selectedWeeks]);
 
-  const toggleWeek = (weekNum) => {
+  const toggleWeek = (weekKey) => {
     setSelectedWeeks((prev) =>
-      prev.includes(weekNum) ? prev.filter((w) => w !== weekNum) : [...prev, weekNum]
+      prev.includes(weekKey) ? prev.filter((w) => w !== weekKey) : [...prev, weekKey]
     );
   };
 
@@ -223,8 +231,7 @@ export default function App() {
   }, [parameters]);
 
   const isDark = theme === 'dark';
-  const selectedMachineLabel =
-    selectedMachine === 'ALL' ? 'All Machines' : `Machine ${selectedMachine}`;
+  const selectedMachineLabel = selectedMachine ? `Machine ${selectedMachine}` : 'Machine';
 
   const activeTargetSpec = useMemo(() => {
     const code =
@@ -281,12 +288,15 @@ export default function App() {
                 }}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
-                <option value="ALL">All Machines ({allReports.length})</option>
-                {machines.map((m) => (
-                  <option key={m.machineId} value={m.machineId}>
-                    {m.machineId} ({m.reportCount})
-                  </option>
-                ))}
+                {machines.length === 0 ? (
+                  <option value="">No machines loaded</option>
+                ) : (
+                  machines.map((m) => (
+                    <option key={m.machineId} value={m.machineId}>
+                      {m.machineId} ({m.reportCount})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -395,7 +405,7 @@ export default function App() {
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto pr-1">
                 <button
                   onClick={() => setSelectedWeeks([])}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
@@ -407,11 +417,11 @@ export default function App() {
                   All Weeks ({availableWeeks.length})
                 </button>
                 {availableWeeks.map((w) => {
-                  const active = selectedWeeks.includes(w.weekNumber);
+                  const active = selectedWeeks.includes(w.weekKey);
                   return (
                     <button
-                      key={w.weekNumber}
-                      onClick={() => toggleWeek(w.weekNumber)}
+                      key={w.weekKey}
+                      onClick={() => toggleWeek(w.weekKey)}
                       className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                         active
                           ? 'bg-[#F58220] text-white shadow-xs'

@@ -18,38 +18,21 @@ import {
   buildRpmComparisonSeries,
   buildEnergyBalanceSeries,
   generateDynamicInsight,
+  selectDisplaySeries,
+  sampleColumnData,
 } from '../utils/chartHelpers.js';
-
-function CustomTooltip({ active, payload, label, unit }) {
-  if (!active || !payload || !payload.length) return null;
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur-xs dark:border-slate-700 dark:bg-slate-900/95">
-      <div className="mb-1.5 border-b border-slate-100 pb-1 text-xs font-bold text-slate-800 dark:border-slate-800 dark:text-slate-100">
-        Engine Speed: {label} RPM
-      </div>
-      <div className="space-y-1">
-        {payload.map((entry) => (
-          <div key={entry.dataKey} className="flex items-center justify-between gap-4 text-xs">
-            <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: entry.color }}
-              />
-              {entry.name}
-            </span>
-            <span className="font-mono font-semibold text-slate-900 tabular-nums dark:text-white">
-              {entry.value} {unit}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+import {
+  CompactCurveTooltip,
+  CompactLegendStrip,
+  CompareModeToggle,
+  ChartTypeToggle,
+} from './CurveShared.jsx';
 
 export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, onOpenTargets }) {
   const [showMean, setShowMean] = useState(true);
   const [showSpecBands, setShowSpecBands] = useState(true);
+  const [compareMode, setCompareMode] = useState('smart');
+  const [chartType, setChartType] = useState('line');
   const [energyRunIdx, setEnergyRunIdx] = useState(0);
 
   const paramKey = paramMeta?.key || 'power';
@@ -58,6 +41,11 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
   const { data, seriesMeta } = useMemo(
     () => buildRpmComparisonSeries(reports, paramKey),
     [reports, paramKey]
+  );
+
+  const { isBandMode, visibleSeries, latestSeries, prevSeries, totalRuns } = useMemo(
+    () => selectDisplaySeries(seriesMeta, compareMode),
+    [seriesMeta, compareMode]
   );
 
   const safeEnergyIdx = Math.min(energyRunIdx, Math.max(0, reports.length - 1));
@@ -78,6 +66,11 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
 
   const isPowerChart = paramKey === 'power' || paramKey === 'correctedPower';
   const isTorqueChart = paramKey === 'torque' || paramKey === 'correctedTorque';
+  const isColumn = chartType === 'column';
+  const chartData = useMemo(
+    () => (isColumn ? sampleColumnData(data, 13) : data),
+    [data, isColumn]
+  );
 
   if (!reports || reports.length === 0) {
     return (
@@ -108,6 +101,12 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <ChartTypeToggle chartType={chartType} onChange={setChartType} />
+              <CompareModeToggle
+                compareMode={compareMode}
+                onChange={setCompareMode}
+                totalRuns={reports.length}
+              />
               <button
                 onClick={() => setShowMean((v) => !v)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
@@ -142,21 +141,39 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
 
           <div className="mt-4 h-[380px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={data} margin={{ top: 12, right: 20, left: 6, bottom: 12 }}>
+              <ComposedChart
+                data={chartData}
+                margin={{ top: 12, right: 20, left: 6, bottom: 12 }}
+                barCategoryGap="18%"
+                barGap={2}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis
-                  dataKey="rpm"
-                  type="number"
-                  domain={['dataMin', 'dataMax']}
-                  tickCount={12}
-                  tick={{ fontSize: 11, fill: tickFill }}
-                  label={{
-                    value: 'Engine Speed (RPM)',
-                    position: 'insideBottom',
-                    offset: -6,
-                    style: { fontSize: 11, fontWeight: 600, fill: tickFill },
-                  }}
-                />
+                {isColumn ? (
+                  <XAxis
+                    dataKey="rpm"
+                    tick={{ fontSize: 11, fill: tickFill }}
+                    label={{
+                      value: 'Engine Speed (RPM)',
+                      position: 'insideBottom',
+                      offset: -6,
+                      style: { fontSize: 11, fontWeight: 600, fill: tickFill },
+                    }}
+                  />
+                ) : (
+                  <XAxis
+                    dataKey="rpm"
+                    type="number"
+                    domain={['dataMin', 'dataMax']}
+                    tickCount={12}
+                    tick={{ fontSize: 11, fill: tickFill }}
+                    label={{
+                      value: 'Engine Speed (RPM)',
+                      position: 'insideBottom',
+                      offset: -6,
+                      style: { fontSize: 11, fontWeight: 600, fill: tickFill },
+                    }}
+                  />
+                )}
                 <YAxis
                   tick={{ fontSize: 11, fill: tickFill }}
                   width={54}
@@ -169,21 +186,22 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                     style: { fontSize: 11, fontWeight: 600, fill: tickFill },
                   }}
                 />
-                <Tooltip content={<CustomTooltip unit={unit === '#' ? '' : unit} />} />
-                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
+                <Tooltip content={<CompactCurveTooltip unit={unit} totalRuns={totalRuns} />} />
 
                 {showSpecBands && targetSpec && isPowerChart && (
                   <>
-                    <ReferenceArea
-                      x1={targetSpec.powerBandMinRpm}
-                      x2={targetSpec.powerBandMaxRpm}
-                      y1={targetSpec.powerLowerBand}
-                      y2={targetSpec.powerUpperBand}
-                      fill="#10b981"
-                      fillOpacity={0.14}
-                      stroke="#10b981"
-                      strokeDasharray="3 3"
-                    />
+                    {!isColumn && (
+                      <ReferenceArea
+                        x1={targetSpec.powerBandMinRpm}
+                        x2={targetSpec.powerBandMaxRpm}
+                        y1={targetSpec.powerLowerBand}
+                        y2={targetSpec.powerUpperBand}
+                        fill="#10b981"
+                        fillOpacity={0.14}
+                        stroke="#10b981"
+                        strokeDasharray="3 3"
+                      />
+                    )}
                     <ReferenceLine
                       y={targetSpec.powerLowerBand}
                       stroke="#10b981"
@@ -214,16 +232,18 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
 
                 {showSpecBands && targetSpec && isTorqueChart && (
                   <>
-                    <ReferenceArea
-                      x1={targetSpec.torqueBandMinRpm}
-                      x2={targetSpec.torqueBandMaxRpm}
-                      y1={targetSpec.torqueLowerBand}
-                      y2={targetSpec.torqueUpperBand}
-                      fill="#8b5cf6"
-                      fillOpacity={0.13}
-                      stroke="#8b5cf6"
-                      strokeDasharray="3 3"
-                    />
+                    {!isColumn && (
+                      <ReferenceArea
+                        x1={targetSpec.torqueBandMinRpm}
+                        x2={targetSpec.torqueBandMaxRpm}
+                        y1={targetSpec.torqueLowerBand}
+                        y2={targetSpec.torqueUpperBand}
+                        fill="#8b5cf6"
+                        fillOpacity={0.13}
+                        stroke="#8b5cf6"
+                        strokeDasharray="3 3"
+                      />
+                    )}
                     <ReferenceLine
                       y={targetSpec.torqueLowerBand}
                       stroke="#8b5cf6"
@@ -265,35 +285,70 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                   <ReferenceArea y1={80} y2={84} fill="#0284c7" fillOpacity={0.1} stroke="#0284c7" strokeDasharray="3 3" />
                 )}
 
-                {seriesMeta.map((s) => (
-                  <Line
-                    key={s.key}
+                {isBandMode && !isColumn && (
+                  <Area
                     type="monotone"
-                    dataKey={s.key}
-                    name={s.label}
-                    stroke={s.color}
-                    strokeWidth={2}
-                    dot={{ r: 2.5 }}
-                    activeDot={{ r: 5 }}
-                    connectNulls
+                    dataKey="_range"
+                    name={`Range (${totalRuns} runs)`}
+                    fill={isDark ? '#38bdf8' : '#0072CE'}
+                    fillOpacity={isDark ? 0.16 : 0.13}
+                    stroke="none"
+                    isAnimationActive={false}
                   />
-                ))}
+                )}
 
-                {showMean && seriesMeta.length > 1 && (
+                {visibleSeries.map((s) =>
+                  isColumn ? (
+                    <Bar
+                      key={s.key}
+                      dataKey={s.key}
+                      name={s.label}
+                      fill={s.color}
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={22}
+                      isAnimationActive={false}
+                    />
+                  ) : (
+                    <Line
+                      key={s.key}
+                      type="monotone"
+                      dataKey={s.key}
+                      name={s.label}
+                      stroke={s.color}
+                      strokeWidth={s.strokeWidth || 2}
+                      strokeOpacity={compareMode === 'all' && totalRuns > 6 && s.role !== 'latest' ? 0.65 : 1}
+                      dot={s.role === 'latest' && totalRuns <= 6 ? { r: 2.5 } : false}
+                      activeDot={{ r: 5 }}
+                      connectNulls
+                      isAnimationActive={totalRuns <= 8}
+                    />
+                  )
+                )}
+
+                {showMean && totalRuns > 1 && (
                   <Line
                     type="monotone"
                     dataKey="_mean"
                     name="Selected Mean"
                     stroke={meanStroke}
-                    strokeWidth={2.5}
+                    strokeWidth={2.2}
                     strokeDasharray="6 4"
                     dot={false}
                     connectNulls
+                    isAnimationActive={false}
                   />
                 )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+          <CompactLegendStrip
+            isBandMode={isBandMode}
+            visibleSeries={visibleSeries}
+            totalRuns={totalRuns}
+            showMean={showMean}
+            latestSeries={latestSeries}
+            prevSeries={prevSeries}
+          />
         </div>
 
         <aside className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs lg:col-span-4 dark:border-slate-800 dark:bg-slate-900">
