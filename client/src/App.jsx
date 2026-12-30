@@ -8,6 +8,7 @@ import {
   Calendar,
   Sliders,
   RotateCcw,
+  Target,
 } from 'lucide-react';
 import {
   fetchParameters,
@@ -22,9 +23,11 @@ import WeeklyTrendPanel from './components/WeeklyTrendPanel.jsx';
 import AllParametersGrid from './components/AllParametersGrid.jsx';
 import ReportsTablePanel from './components/ReportsTablePanel.jsx';
 import TargetSpecsModal from './components/TargetSpecsModal.jsx';
+import MaxTorquePowerPanel from './components/MaxTorquePowerPanel.jsx';
 
 const TABS = [
   { id: 'grid', label: 'All Parameters (Power → Atmospheric Press)', icon: LayoutGrid },
+  { id: 'control', label: 'Max Torque & Power (Control Chart)', icon: Target },
   { id: 'curves', label: 'Focus Curve & Energy', icon: Activity },
   { id: 'weekly', label: 'Week-by-Week KPIs', icon: TrendingUp },
   { id: 'table', label: 'Excel Runs & Telemetry', icon: Table2 },
@@ -504,6 +507,13 @@ export default function App() {
                   setSelectedParamKey(key);
                   setActiveTab('curves');
                 }}
+              />
+            )}
+            {activeTab === 'control' && (
+              <MaxTorquePowerPanel
+                reports={filteredReports}
+                selectedMachine={selectedMachine}
+                isDark={isDark}
               />
             )}
             {activeTab === 'curves' && (

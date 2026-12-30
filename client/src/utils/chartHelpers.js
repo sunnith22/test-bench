@@ -373,3 +373,225 @@ export function buildAllWeeksColumnSeries(reports = [], paramKey) {
 
   return { rows, overallMean, totalWeeks: rows.length };
 }
+
+/**
+ * Control standard RPM windows and [Min, Max] limits per Engine Code / Folder.
+ */
+export const CONTROL_STANDARDS_BY_CODE = {
+  '101': {
+    engineCode: '101',
+    variant: '1.5 L - HV (123 E)',
+    torqueMin: 110,
+    torqueMax: 122.2,
+    torqueMinRpm: 3800,
+    torqueMaxRpm: 4800,
+    powerMin: 59.7,
+    powerMax: 66.5,
+    powerMinRpm: 5200,
+    powerMaxRpm: 5800,
+  },
+  '201': {
+    engineCode: '201',
+    variant: '2.0 L - HV (125 E)',
+    torqueMin: 185.7,
+    torqueMax: 204.5,
+    torqueMinRpm: 4400,
+    torqueMaxRpm: 5200,
+    powerMin: 110.7,
+    powerMax: 121.9,
+    powerMinRpm: 5700,
+    powerMaxRpm: 6300,
+  },
+  '203': {
+    engineCode: '203',
+    variant: '2.0 L - HV (125 E)',
+    torqueMin: 185.7,
+    torqueMax: 204.5,
+    torqueMinRpm: 4400,
+    torqueMaxRpm: 5200,
+    powerMin: 110.7,
+    powerMax: 121.9,
+    powerMinRpm: 5700,
+    powerMaxRpm: 6300,
+  },
+  '205': {
+    engineCode: '205',
+    variant: '2.0 L - HV (125 E)',
+    torqueMin: 185.7,
+    torqueMax: 204.5,
+    torqueMinRpm: 4400,
+    torqueMaxRpm: 5200,
+    powerMin: 110.7,
+    powerMax: 121.9,
+    powerMinRpm: 5700,
+    powerMaxRpm: 6300,
+  },
+  '207': {
+    engineCode: '207',
+    variant: '2.0 L - HV (125 E)',
+    torqueMin: 185.7,
+    torqueMax: 204.5,
+    torqueMinRpm: 4400,
+    torqueMaxRpm: 5200,
+    powerMin: 110.7,
+    powerMax: 121.9,
+    powerMinRpm: 5700,
+    powerMaxRpm: 6300,
+  },
+  '202': {
+    engineCode: '202',
+    variant: '2.0 L - CV (124 E)',
+    torqueMin: 198.1,
+    torqueMax: 219,
+    torqueMinRpm: 4500,
+    torqueMaxRpm: 5100,
+    powerMin: 119.5,
+    powerMax: 132.4,
+    powerMinRpm: 6200,
+    powerMaxRpm: 6800,
+  },
+  '204': {
+    engineCode: '204',
+    variant: '2.0 L - CV (124 E)',
+    torqueMin: 198.1,
+    torqueMax: 219,
+    torqueMinRpm: 4500,
+    torqueMaxRpm: 5100,
+    powerMin: 119.5,
+    powerMax: 132.4,
+    powerMinRpm: 6200,
+    powerMaxRpm: 6800,
+  },
+  '206': {
+    engineCode: '206',
+    variant: '2.0 L - CV (124 E)',
+    torqueMin: 198.1,
+    torqueMax: 219,
+    torqueMinRpm: 4500,
+    torqueMaxRpm: 5100,
+    powerMin: 119.5,
+    powerMax: 132.4,
+    powerMinRpm: 6200,
+    powerMaxRpm: 6800,
+  },
+  '208': {
+    engineCode: '208',
+    variant: '2.0 L - CV (124 E)',
+    torqueMin: 198.1,
+    torqueMax: 219,
+    torqueMinRpm: 4500,
+    torqueMaxRpm: 5100,
+    powerMin: 119.5,
+    powerMax: 132.4,
+    powerMinRpm: 6200,
+    powerMaxRpm: 6800,
+  },
+};
+
+function extractNormalizedCode(raw) {
+  const s = String(raw || '').trim();
+  if (CONTROL_STANDARDS_BY_CODE[s]) return s;
+  const suffix = s.match(/(\d{3})$/);
+  return suffix ? suffix[1] : s;
+}
+
+export function resolveControlStandard(machineId, reports = [], overrides = {}) {
+  if (machineId && overrides[machineId]) {
+    return { ...overrides[machineId], isCustom: true };
+  }
+  const reportCode = reports[0]?.metadata?.engineCode;
+  const normReportCode = extractNormalizedCode(reportCode);
+  if (CONTROL_STANDARDS_BY_CODE[normReportCode]) {
+    return { ...CONTROL_STANDARDS_BY_CODE[normReportCode], isCustom: false };
+  }
+  const normMachineCode = extractNormalizedCode(machineId);
+  if (CONTROL_STANDARDS_BY_CODE[normMachineCode]) {
+    return { ...CONTROL_STANDARDS_BY_CODE[normMachineCode], isCustom: false };
+  }
+  const sb = reports[0]?.specBands;
+  if (sb && sb.torqueLowerBand && sb.powerLowerBand) {
+    return {
+      engineCode: normReportCode || normMachineCode || machineId || 'Custom',
+      variant: reports[0]?.metadata?.engineVariant || `Folder ${machineId || ''}`.trim(),
+      torqueMin: sb.torqueLowerBand,
+      torqueMax: sb.torqueUpperBand || Math.round(sb.torqueLowerBand * 1.15 * 10) / 10,
+      torqueMinRpm: sb.torqueBandMinRpm || 3800,
+      torqueMaxRpm: sb.torqueBandMaxRpm || 5200,
+      powerMin: sb.powerLowerBand,
+      powerMax: sb.powerUpperBand || Math.round(sb.powerLowerBand * 1.15 * 10) / 10,
+      powerMinRpm: sb.powerBandMinRpm || 5200,
+      powerMaxRpm: sb.powerBandMaxRpm || 6800,
+      isCustom: false,
+    };
+  }
+  return { ...CONTROL_STANDARDS_BY_CODE['202'], isCustom: false };
+}
+
+function findMaxInRpmWindow(points = [], fieldKey, minRpm, maxRpm) {
+  const valid = points.filter(
+    (p) => p.rpm !== null && p.rpm !== undefined && Number.isFinite(p[fieldKey])
+  );
+  if (!valid.length) return { value: null, rpm: null, usedFallback: false };
+
+  const inWindow = valid.filter((p) => p.rpm >= minRpm && p.rpm <= maxRpm);
+  const pool = inWindow.length > 0 ? inWindow : valid;
+  const best = pool.reduce((a, b) => (b[fieldKey] > a[fieldKey] ? b : a));
+  return {
+    value: Math.round(best[fieldKey] * 100) / 100,
+    rpm: best.rpm,
+    usedFallback: inWindow.length === 0,
+  };
+}
+
+/**
+ * Extracts Max Torque & Max Power within the folder's configured RPM ranges
+ * for chronological Transition Diagram / Control Chart rendering.
+ */
+export function buildMaxTorquePowerTrend(reports = [], standard, valueMode = 'corrected') {
+  if (!reports.length || !standard) return [];
+  const ordered = sortReportsChronologically(reports);
+  const torqueKey = valueMode === 'dyno' ? 'torque' : 'correctedTorque';
+  const powerKey = valueMode === 'dyno' ? 'power' : 'correctedPower';
+
+  return ordered.map((r, idx) => {
+    const torqueRes = findMaxInRpmWindow(
+      r.points || [],
+      torqueKey,
+      Number(standard.torqueMinRpm),
+      Number(standard.torqueMaxRpm)
+    );
+    const powerRes = findMaxInRpmWindow(
+      r.points || [],
+      powerKey,
+      Number(standard.powerMinRpm),
+      Number(standard.powerMaxRpm)
+    );
+
+    const engNo = r.metadata?.engineNumber || r.weekLabel || `Run ${idx + 1}`;
+    const torqueInSpec =
+      torqueRes.value !== null &&
+      torqueRes.value >= Number(standard.torqueMin) &&
+      torqueRes.value <= Number(standard.torqueMax);
+    const powerInSpec =
+      powerRes.value !== null &&
+      powerRes.value >= Number(standard.powerMin) &&
+      powerRes.value <= Number(standard.powerMax);
+
+    return {
+      id: r._id || `${r.machineId}_${idx}`,
+      index: idx + 1,
+      engineNo: engNo,
+      date: r.metadata?.testingDate || '',
+      weekLabel: r.weekLabel,
+      engineCode: r.metadata?.engineCode || standard.engineCode,
+      maxTorque: torqueRes.value,
+      torqueRpm: torqueRes.rpm,
+      torqueFallback: torqueRes.usedFallback,
+      torqueInSpec,
+      maxPower: powerRes.value,
+      powerRpm: powerRes.rpm,
+      powerFallback: powerRes.usedFallback,
+      powerInSpec,
+    };
+  });
+}
