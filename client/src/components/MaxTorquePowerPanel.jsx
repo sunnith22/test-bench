@@ -16,7 +16,7 @@ import {
   buildMaxTorquePowerTrend,
 } from '../utils/chartHelpers.js';
 
-const STORAGE_KEY = 'tnga_control_standard_overrides_v1';
+const STORAGE_KEY = 'tnga_control_standard_overrides_v2';
 
 function loadOverrides() {
   try {
@@ -25,6 +25,20 @@ function loadOverrides() {
   } catch {
     return {};
   }
+}
+
+function hasNum(val) {
+  return val !== null && val !== undefined && val !== '' && Number.isFinite(Number(val));
+}
+
+function formatRpmWindow(minRpm, maxRpm) {
+  if (minRpm === maxRpm) return `${minRpm} rpm`;
+  return `${minRpm} ~ ${maxRpm} rpm`;
+}
+
+function formatLimitText(minLimit, maxLimit, unit) {
+  if (hasNum(maxLimit)) return `${minLimit} ~ ${maxLimit} ${unit}`;
+  return `Min ≥ ${minLimit} ${unit}`;
 }
 
 function ControlChartTooltip({ active, payload, unit, minLimit, maxLimit, minRpm, maxRpm, metricLabel }) {
@@ -38,7 +52,7 @@ function ControlChartTooltip({ active, payload, unit, minLimit, maxLimit, minRpm
   const fallback = isTorque ? row.torqueFallback : row.powerFallback;
 
   return (
-    <div className="min-w-[215px] rounded-xl border border-slate-200 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-xs dark:border-slate-700 dark:bg-slate-900/95">
+    <div className="min-w-[220px] rounded-xl border border-slate-200 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-xs dark:border-slate-700 dark:bg-slate-900/95">
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 dark:border-slate-800">
         <span className="font-mono font-bold text-slate-900 dark:text-white">{row.engineNo}</span>
         <span
@@ -67,18 +81,18 @@ function ControlChartTooltip({ active, payload, unit, minLimit, maxLimit, minRpm
         <div className="flex justify-between gap-3">
           <span className="text-slate-500 dark:text-slate-400">Control Limit</span>
           <span className="font-mono text-slate-700 dark:text-slate-300">
-            {minLimit} ~ {maxLimit} {unit}
+            {formatLimitText(minLimit, maxLimit, unit)}
           </span>
         </div>
         <div className="flex justify-between gap-3">
           <span className="text-slate-500 dark:text-slate-400">RPM Window</span>
           <span className="font-mono text-slate-700 dark:text-slate-300">
-            {minRpm} ~ {maxRpm} rpm
+            {formatRpmWindow(minRpm, maxRpm)}
           </span>
         </div>
         {fallback && (
           <p className="pt-0.5 text-[10px] text-amber-600 dark:text-amber-400">
-            No RPM point inside {minRpm}–{maxRpm}; used overall curve peak.
+            No RPM point inside {formatRpmWindow(minRpm, maxRpm)}; used overall curve peak.
           </p>
         )}
       </div>
@@ -102,13 +116,15 @@ function TransitionDiagramCard({
   const gridStroke = isDark ? '#1e293b' : '#e2e8f0';
   const tickFill = isDark ? '#94a3b8' : '#475569';
   const lineStroke = isDark ? '#60a5fa' : '#0f172a';
+  const hasMax = hasNum(maxLimit);
 
   const vals = rows.map((r) => r[dataKey]).filter((v) => v !== null && Number.isFinite(v));
   const dataMin = vals.length ? Math.min(...vals) : minLimit;
-  const dataMax = vals.length ? Math.max(...vals) : maxLimit;
+  const dataMax = vals.length ? Math.max(...vals) : minLimit;
   const lo = Math.min(dataMin, minLimit);
-  const hi = Math.max(dataMax, maxLimit);
-  const pad = Math.max((hi - lo) * 0.45, Math.abs(maxLimit - minLimit) * 0.5, 4);
+  const hi = hasMax ? Math.max(dataMax, Number(maxLimit)) : Math.max(dataMax, minLimit);
+  const refSpan = hasMax ? Math.abs(Number(maxLimit) - minLimit) : Math.max(Math.abs(hi - lo), 8);
+  const pad = Math.max((hi - lo) * 0.35, refSpan * 0.35, 4);
   const yDomain = [Math.max(0, Math.floor(lo - pad)), Math.ceil(hi + pad)];
 
   const passCount = rows.filter((r) => r[inSpecKey]).length;
@@ -140,7 +156,7 @@ function TransitionDiagramCard({
               {variantLabel}
             </span>
             <span className="rounded-md bg-rose-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800">
-              Control Standard: {minLimit} ~ {maxLimit} {unit} (@{minRpm} ~ {maxRpm} rpm)
+              Control Standard: {formatLimitText(minLimit, maxLimit, unit)} (@{formatRpmWindow(minRpm, maxRpm)})
             </span>
           </div>
           <h3 className="mt-1.5 text-base font-bold text-slate-900 dark:text-white">
@@ -206,23 +222,25 @@ function TransitionDiagramCard({
 
               <ReferenceArea
                 y1={minLimit}
-                y2={maxLimit}
+                y2={hasMax ? Number(maxLimit) : yDomain[1]}
                 fill="#10b981"
                 fillOpacity={isDark ? 0.08 : 0.06}
               />
 
-              <ReferenceLine
-                y={maxLimit}
-                stroke="#dc2626"
-                strokeWidth={1.8}
-                label={{
-                  value: `Max ${maxLimit} ${unit}`,
-                  position: 'insideTopRight',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  fill: '#dc2626',
-                }}
-              />
+              {hasMax && (
+                <ReferenceLine
+                  y={Number(maxLimit)}
+                  stroke="#dc2626"
+                  strokeWidth={1.8}
+                  label={{
+                    value: `Max ${maxLimit} ${unit}`,
+                    position: 'insideTopRight',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    fill: '#dc2626',
+                  }}
+                />
+              )}
 
               <ReferenceLine
                 y={minLimit}
@@ -257,7 +275,7 @@ function TransitionDiagramCard({
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#003876] dark:bg-[#38bdf8]" />
-            Within Min–Max
+            {hasMax ? 'Within Min–Max' : 'Pass (≥ Min)'}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#dc2626]" />
@@ -265,7 +283,7 @@ function TransitionDiagramCard({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block w-4 border-t-2 border-[#dc2626]" />
-            Control Limit (Min / Max)
+            {hasMax ? 'Control Limit (Min & Max)' : 'Control Limit (Min only)'}
           </span>
         </div>
         <span>X-axis: E/G No. in chronological order ({rows.length} engines)</span>
@@ -274,14 +292,19 @@ function TransitionDiagramCard({
   );
 }
 
-export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }) {
+export default function MaxTorquePowerPanel({
+  reports,
+  selectedMachine,
+  selectedEngineCodes = [],
+  isDark,
+}) {
   const [valueMode, setValueMode] = useState('corrected');
   const [overrides, setOverrides] = useState(() => loadOverrides());
   const [showEditor, setShowEditor] = useState(false);
 
   const activeStandard = useMemo(
-    () => resolveControlStandard(selectedMachine, reports, overrides),
-    [selectedMachine, reports, overrides]
+    () => resolveControlStandard(selectedMachine, reports, overrides, selectedEngineCodes),
+    [selectedMachine, reports, overrides, selectedEngineCodes]
   );
 
   const [form, setForm] = useState(activeStandard);
@@ -304,16 +327,17 @@ export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }
 
   const handleSaveOverride = (e) => {
     e.preventDefault();
+    const toOpt = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
     const next = {
       ...overrides,
       [selectedMachine]: {
         ...form,
         torqueMin: Number(form.torqueMin),
-        torqueMax: Number(form.torqueMax),
+        torqueMax: toOpt(form.torqueMax),
         torqueMinRpm: Number(form.torqueMinRpm),
         torqueMaxRpm: Number(form.torqueMaxRpm),
         powerMin: Number(form.powerMin),
-        powerMax: Number(form.powerMax),
+        powerMax: toOpt(form.powerMax),
         powerMinRpm: Number(form.powerMinRpm),
         powerMaxRpm: Number(form.powerMaxRpm),
       },
@@ -341,10 +365,10 @@ export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }
           </div>
           <div>
             <p className="text-xs font-bold text-slate-900 dark:text-white">
-              Machine {selectedMachine} — {activeStandard.variant} (Code {activeStandard.engineCode})
+              Machine {selectedMachine} — {activeStandard.variant} (Variant {activeStandard.engineCode})
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Max Torque: <strong>{activeStandard.torqueMin}~{activeStandard.torqueMax} N·m</strong> (@{activeStandard.torqueMinRpm}~{activeStandard.torqueMaxRpm} rpm) • Max Power: <strong>{activeStandard.powerMin}~{activeStandard.powerMax} kW</strong> (@{activeStandard.powerMinRpm}~{activeStandard.powerMaxRpm} rpm)
+              Max Torque: <strong>{formatLimitText(activeStandard.torqueMin, activeStandard.torqueMax, 'N·m')}</strong> (@{formatRpmWindow(activeStandard.torqueMinRpm, activeStandard.torqueMaxRpm)}) • Max Power: <strong>{formatLimitText(activeStandard.powerMin, activeStandard.powerMax, 'kW')}</strong> (@{formatRpmWindow(activeStandard.powerMinRpm, activeStandard.powerMaxRpm)})
             </p>
           </div>
         </div>
@@ -394,7 +418,7 @@ export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }
         >
           <div className="mb-3 flex items-center justify-between">
             <p className="font-bold text-slate-900 dark:text-white">
-              Customize Control Limits for Machine {selectedMachine}
+              Customize Control Limits for Machine {selectedMachine} (leave Max blank for Min-only check)
             </p>
             {activeStandard.isCustom && (
               <button
@@ -409,15 +433,15 @@ export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
             {[
-              ['torqueMinRpm', 'Torque RPM Min'],
-              ['torqueMaxRpm', 'Torque RPM Max'],
-              ['torqueMin', 'Torque Min (N·m)'],
-              ['torqueMax', 'Torque Max (N·m)'],
-              ['powerMinRpm', 'Power RPM Min'],
-              ['powerMaxRpm', 'Power RPM Max'],
-              ['powerMin', 'Power Min (kW)'],
-              ['powerMax', 'Power Max (kW)'],
-            ].map(([key, label]) => (
+              ['torqueMinRpm', 'Torque RPM Min', true],
+              ['torqueMaxRpm', 'Torque RPM Max', true],
+              ['torqueMin', 'Torque Min (N·m)', true],
+              ['torqueMax', 'Torque Max (Optional)', false],
+              ['powerMinRpm', 'Power RPM Min', true],
+              ['powerMaxRpm', 'Power RPM Max', true],
+              ['powerMin', 'Power Min (kW)', true],
+              ['powerMax', 'Power Max (Optional)', false],
+            ].map(([key, label, isReq]) => (
               <div key={key}>
                 <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                   {label}
@@ -425,7 +449,8 @@ export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }
                 <input
                   type="number"
                   step="any"
-                  required
+                  required={isReq}
+                  placeholder={isReq ? '' : 'None'}
                   value={form[key] ?? ''}
                   onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                   className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
@@ -502,7 +527,7 @@ export default function MaxTorquePowerPanel({ reports, selectedMachine, isDark }
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Week</th>
                 <th className="px-3 py-2">E/G No.</th>
-                <th className="px-3 py-2">Code</th>
+                <th className="px-3 py-2">Variant</th>
                 <th className="px-3 py-2">Max Torque (N·m)</th>
                 <th className="px-3 py-2">Torque Status</th>
                 <th className="px-3 py-2">Max Power (kW)</th>

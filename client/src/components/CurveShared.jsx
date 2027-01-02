@@ -314,8 +314,18 @@ export function WeeklyColumnChart({
       : showSpec && paramKey === 'exGasTemp'
       ? 890
       : null;
+  const maxTargetVal =
+    showSpec && targetSpec && isPowerChart
+      ? targetSpec.powerUpperBand ?? null
+      : showSpec && targetSpec && isTorqueChart
+      ? targetSpec.torqueUpperBand ?? null
+      : null;
   const lo = targetVal !== null ? Math.min(rawMin, targetVal) : rawMin;
-  const hi = targetVal !== null ? Math.max(rawMax, targetVal) : rawMax;
+  const hi = Math.max(
+    rawMax,
+    targetVal !== null ? targetVal : rawMax,
+    maxTargetVal !== null ? maxTargetVal : rawMax
+  );
   const span = Math.max(hi - lo, Math.abs(hi) * 0.04, 1);
   const yDomain = [
     rawMin >= 0 ? Math.max(0, Math.floor((lo - span * 0.25) * 10) / 10) : Math.floor((lo - span * 0.25) * 10) / 10,
@@ -367,33 +377,65 @@ export function WeeklyColumnChart({
             />
 
             {showSpec && targetSpec && isPowerChart && (
-              <ReferenceLine
-                y={targetSpec.powerLowerBand}
-                stroke="#10b981"
-                strokeDasharray="5 4"
-                strokeWidth={1.6}
-                label={{
-                  value: `Target >${targetSpec.powerLowerBand} kW`,
-                  position: 'insideTopLeft',
-                  fontSize: 10,
-                  fill: '#10b981',
-                }}
-              />
+              <>
+                <ReferenceLine
+                  y={targetSpec.powerLowerBand}
+                  stroke="#10b981"
+                  strokeDasharray="5 4"
+                  strokeWidth={1.6}
+                  label={{
+                    value: `Min ${targetSpec.powerLowerBand} kW`,
+                    position: 'insideTopLeft',
+                    fontSize: 10,
+                    fill: '#10b981',
+                  }}
+                />
+                {targetSpec.powerUpperBand != null && (
+                  <ReferenceLine
+                    y={targetSpec.powerUpperBand}
+                    stroke="#dc2626"
+                    strokeDasharray="5 4"
+                    strokeWidth={1.5}
+                    label={{
+                      value: `Max ${targetSpec.powerUpperBand} kW`,
+                      position: 'insideBottomLeft',
+                      fontSize: 10,
+                      fill: '#dc2626',
+                    }}
+                  />
+                )}
+              </>
             )}
 
             {showSpec && targetSpec && isTorqueChart && (
-              <ReferenceLine
-                y={targetSpec.torqueLowerBand}
-                stroke="#8b5cf6"
-                strokeDasharray="5 4"
-                strokeWidth={1.6}
-                label={{
-                  value: `Target >${targetSpec.torqueLowerBand} Nm`,
-                  position: 'insideTopLeft',
-                  fontSize: 10,
-                  fill: '#8b5cf6',
-                }}
-              />
+              <>
+                <ReferenceLine
+                  y={targetSpec.torqueLowerBand}
+                  stroke="#8b5cf6"
+                  strokeDasharray="5 4"
+                  strokeWidth={1.6}
+                  label={{
+                    value: `Min ${targetSpec.torqueLowerBand} Nm`,
+                    position: 'insideTopLeft',
+                    fontSize: 10,
+                    fill: '#8b5cf6',
+                  }}
+                />
+                {targetSpec.torqueUpperBand != null && (
+                  <ReferenceLine
+                    y={targetSpec.torqueUpperBand}
+                    stroke="#dc2626"
+                    strokeDasharray="5 4"
+                    strokeWidth={1.5}
+                    label={{
+                      value: `Max ${targetSpec.torqueUpperBand} Nm`,
+                      position: 'insideBottomLeft',
+                      fontSize: 10,
+                      fill: '#dc2626',
+                    }}
+                  />
+                )}
+              </>
             )}
 
             {showSpec && paramKey === 'exGasTemp' && (

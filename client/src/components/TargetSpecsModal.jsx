@@ -9,13 +9,13 @@ export default function TargetSpecsModal({ isOpen, onClose, targets, initialCode
     engineCode: '202',
     label: '',
     powerLowerBand: 107.1,
-    powerUpperBand: 132.4,
-    declaredMaxPower: 126,
+    powerUpperBand: null,
+    declaredMaxPower: null,
     powerBandMinRpm: 6500,
     powerBandMaxRpm: 6700,
     torqueLowerBand: 173.4,
-    torqueUpperBand: 219,
-    declaredMaxTorque: 204,
+    torqueUpperBand: null,
+    declaredMaxTorque: null,
     torqueBandMinRpm: 4400,
     torqueBandMaxRpm: 4600,
   });
@@ -40,13 +40,13 @@ export default function TargetSpecsModal({ isOpen, onClose, targets, initialCode
         engineCode: '',
         label: '',
         powerLowerBand: 107.1,
-        powerUpperBand: 132.4,
-        declaredMaxPower: 126,
+        powerUpperBand: null,
+        declaredMaxPower: null,
         powerBandMinRpm: 6500,
         powerBandMaxRpm: 6700,
         torqueLowerBand: 173.4,
-        torqueUpperBand: 219,
-        declaredMaxTorque: 204,
+        torqueUpperBand: null,
+        declaredMaxTorque: null,
         torqueBandMinRpm: 4400,
         torqueBandMaxRpm: 4600,
       });
@@ -175,12 +175,15 @@ export default function TargetSpecsModal({ isOpen, onClose, targets, initialCode
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-600 dark:text-slate-400">Declared (kW)</label>
+                <label className="text-[11px] text-slate-600 dark:text-slate-400">Max Limit (Optional)</label>
                 <input
                   type="number"
                   step="0.1"
-                  value={form.declaredMaxPower}
-                  onChange={(e) => updateField('declaredMaxPower', Number(e.target.value))}
+                  placeholder="None"
+                  value={form.powerUpperBand ?? ''}
+                  onChange={(e) =>
+                    updateField('powerUpperBand', e.target.value === '' ? null : Number(e.target.value))
+                  }
                   className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
@@ -227,12 +230,15 @@ export default function TargetSpecsModal({ isOpen, onClose, targets, initialCode
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-600 dark:text-slate-400">Declared (Nm)</label>
+                <label className="text-[11px] text-slate-600 dark:text-slate-400">Max Limit (Optional)</label>
                 <input
                   type="number"
                   step="0.1"
-                  value={form.declaredMaxTorque}
-                  onChange={(e) => updateField('declaredMaxTorque', Number(e.target.value))}
+                  placeholder="None"
+                  value={form.torqueUpperBand ?? ''}
+                  onChange={(e) =>
+                    updateField('torqueUpperBand', e.target.value === '' ? null : Number(e.target.value))
+                  }
                   className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>

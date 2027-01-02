@@ -16,7 +16,11 @@ import {
   fetchReports,
   fetchTargets,
 } from './api/client.js';
-import { getReportDateParts } from './utils/chartHelpers.js';
+import {
+  getReportDateParts,
+  extractNormalizedCode,
+  CONTROL_STANDARDS_BY_CODE,
+} from './utils/chartHelpers.js';
 import HeaderBar from './components/HeaderBar.jsx';
 import RpmCurvePanel from './components/RpmCurvePanel.jsx';
 import WeeklyTrendPanel from './components/WeeklyTrendPanel.jsx';
@@ -24,6 +28,7 @@ import AllParametersGrid from './components/AllParametersGrid.jsx';
 import ReportsTablePanel from './components/ReportsTablePanel.jsx';
 import TargetSpecsModal from './components/TargetSpecsModal.jsx';
 import MaxTorquePowerPanel from './components/MaxTorquePowerPanel.jsx';
+import EngineVariantSelect from './components/EngineVariantSelect.jsx';
 
 const TABS = [
   { id: 'grid', label: 'All Parameters (Power → Atmospheric Press)', icon: LayoutGrid },
@@ -48,7 +53,7 @@ export default function App() {
   const [selectedMachine, setSelectedMachine] = useState('');
   const [selectedYear, setSelectedYear] = useState('ALL');
   const [selectedMonth, setSelectedMonth] = useState('ALL');
-  const [selectedEngineCode, setSelectedEngineCode] = useState('ALL');
+  const [selectedEngineCodes, setSelectedEngineCodes] = useState([]); // empty = All Variants
   const [selectedEngineNo, setSelectedEngineNo] = useState('ALL');
   const [selectedWeeks, setSelectedWeeks] = useState([]); // empty = All weeks (keys: "year-weekNumber")
   const [selectedParamKey, setSelectedParamKey] = useState('power');
@@ -144,30 +149,52 @@ export default function App() {
     return Array.from(set).sort();
   }, [machineScopedReports]);
 
+  const variantHints = useMemo(() => {
+    const hints = {};
+    availableEngineCodes.forEach((code) => {
+      const norm = extractNormalizedCode(code);
+      const t = targets[code] || targets[norm];
+      const std = CONTROL_STANDARDS_BY_CODE[norm];
+      if (t?.engineSpec) hints[code] = t.engineSpec;
+      else if (std?.engineSpec) hints[code] = std.engineSpec;
+    });
+    return hints;
+  }, [availableEngineCodes, targets]);
+
   const availableEngineNos = useMemo(() => {
     const set = new Set();
     machineScopedReports.forEach((r) => {
       const { year, monthNum } = getReportDateParts(r);
       if (selectedYear !== 'ALL' && year !== Number(selectedYear)) return;
       if (selectedMonth !== 'ALL' && monthNum !== Number(selectedMonth)) return;
-      if (selectedEngineCode !== 'ALL' && r.metadata?.engineCode !== selectedEngineCode) return;
+      if (
+        selectedEngineCodes.length > 0 &&
+        !selectedEngineCodes.includes(r.metadata?.engineCode?.trim())
+      ) {
+        return;
+      }
       const eng = r.metadata?.engineNumber?.trim();
       if (eng) set.add(eng);
     });
     return Array.from(set).sort();
-  }, [machineScopedReports, selectedYear, selectedMonth, selectedEngineCode]);
+  }, [machineScopedReports, selectedYear, selectedMonth, selectedEngineCodes]);
 
-  // Apply Year, Month, Engine Code, Engine No before Week chips
+  // Apply Year, Month, Engine Variant(s), Engine No before Week chips
   const preWeekFiltered = useMemo(() => {
     return machineScopedReports.filter((r) => {
       const { year, monthNum } = getReportDateParts(r);
       if (selectedYear !== 'ALL' && year !== Number(selectedYear)) return false;
       if (selectedMonth !== 'ALL' && monthNum !== Number(selectedMonth)) return false;
-      if (selectedEngineCode !== 'ALL' && r.metadata?.engineCode !== selectedEngineCode) return false;
+      if (
+        selectedEngineCodes.length > 0 &&
+        !selectedEngineCodes.includes(r.metadata?.engineCode?.trim())
+      ) {
+        return false;
+      }
       if (selectedEngineNo !== 'ALL' && r.metadata?.engineNumber !== selectedEngineNo) return false;
       return true;
     });
-  }, [machineScopedReports, selectedYear, selectedMonth, selectedEngineCode, selectedEngineNo]);
+  }, [machineScopedReports, selectedYear, selectedMonth, selectedEngineCodes, selectedEngineNo]);
 
   const availableWeeks = useMemo(() => {
     const map = new Map();
@@ -207,7 +234,7 @@ export default function App() {
   const resetAllFilters = () => {
     setSelectedYear('ALL');
     setSelectedMonth('ALL');
-    setSelectedEngineCode('ALL');
+    setSelectedEngineCodes([]);
     setSelectedEngineNo('ALL');
     setSelectedWeeks([]);
   };
@@ -215,7 +242,7 @@ export default function App() {
   const hasSubFilters =
     selectedYear !== 'ALL' ||
     selectedMonth !== 'ALL' ||
-    selectedEngineCode !== 'ALL' ||
+    selectedEngineCodes.length > 0 ||
     selectedEngineNo !== 'ALL' ||
     selectedWeeks.length > 0;
 
@@ -237,28 +264,42 @@ export default function App() {
   const selectedMachineLabel = selectedMachine ? `Machine ${selectedMachine}` : 'Machine';
 
   const activeTargetSpec = useMemo(() => {
-    const code =
-      selectedEngineCode !== 'ALL'
-        ? selectedEngineCode
-        : filteredReports[0]?.metadata?.engineCode || '202';
-    const registered = targets[code];
+    const rawCode =
+      selectedEngineCodes.length === 1
+        ? selectedEngineCodes[0]
+        : filteredReports[0]?.metadata?.engineCode || selectedMachine || '202';
+    const normCode = extractNormalizedCode(rawCode);
+    const registered = targets[rawCode] || targets[normCode];
     if (registered) return registered;
+    const std = CONTROL_STANDARDS_BY_CODE[normCode];
+    if (std) {
+      return {
+        engineCode: std.engineCode,
+        label: std.variant,
+        powerLowerBand: std.powerMin,
+        powerUpperBand: std.powerMax,
+        powerBandMinRpm: std.powerMinRpm,
+        powerBandMaxRpm: std.powerMaxRpm,
+        torqueLowerBand: std.torqueMin,
+        torqueUpperBand: std.torqueMax,
+        torqueBandMinRpm: std.torqueMinRpm,
+        torqueBandMaxRpm: std.torqueMaxRpm,
+      };
+    }
     const fromReport = filteredReports[0]?.specBands;
-    if (fromReport) return { engineCode: code, ...fromReport };
+    if (fromReport) return { engineCode: normCode || rawCode, ...fromReport };
     return targets['202'] || {
-      engineCode: code,
+      engineCode: '202',
       powerLowerBand: 107.1,
-      powerUpperBand: 132.4,
-      declaredMaxPower: 126,
+      powerUpperBand: null,
       powerBandMinRpm: 6500,
       powerBandMaxRpm: 6700,
       torqueLowerBand: 173.4,
-      torqueUpperBand: 219,
-      declaredMaxTorque: 204,
+      torqueUpperBand: null,
       torqueBandMinRpm: 4400,
       torqueBandMaxRpm: 4600,
     };
-  }, [selectedEngineCode, filteredReports, targets]);
+  }, [selectedEngineCodes, filteredReports, selectedMachine, targets]);
 
   return (
     <div className="min-h-screen bg-[#f3f6fa] text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
@@ -350,24 +391,18 @@ export default function App() {
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Engine Code
+                Engine Variant
               </label>
-              <select
-                value={selectedEngineCode}
-                onChange={(e) => {
-                  setSelectedEngineCode(e.target.value);
+              <EngineVariantSelect
+                options={availableEngineCodes}
+                selected={selectedEngineCodes}
+                variantHints={variantHints}
+                onChange={(next) => {
+                  setSelectedEngineCodes(next);
                   setSelectedEngineNo('ALL');
                   setSelectedWeeks([]);
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-[#0072CE] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              >
-                <option value="ALL">All Engine Codes</option>
-                {availableEngineCodes.map((code) => (
-                  <option key={code} value={code}>
-                    Code {code}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div>
@@ -513,6 +548,7 @@ export default function App() {
               <MaxTorquePowerPanel
                 reports={filteredReports}
                 selectedMachine={selectedMachine}
+                selectedEngineCodes={selectedEngineCodes}
                 isDark={isDark}
               />
             )}

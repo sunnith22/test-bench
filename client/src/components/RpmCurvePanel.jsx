@@ -231,10 +231,18 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                         <>
                           {!isColumn && (
                             <ReferenceArea
-                              x1={targetSpec.powerBandMinRpm}
-                              x2={targetSpec.powerBandMaxRpm}
+                              x1={
+                                targetSpec.powerBandMinRpm === targetSpec.powerBandMaxRpm
+                                  ? targetSpec.powerBandMinRpm - 50
+                                  : targetSpec.powerBandMinRpm
+                              }
+                              x2={
+                                targetSpec.powerBandMinRpm === targetSpec.powerBandMaxRpm
+                                  ? targetSpec.powerBandMaxRpm + 50
+                                  : targetSpec.powerBandMaxRpm
+                              }
                               y1={targetSpec.powerLowerBand}
-                              y2={targetSpec.powerUpperBand}
+                              {...(targetSpec.powerUpperBand != null ? { y2: targetSpec.powerUpperBand } : {})}
                               fill="#10b981"
                               fillOpacity={0.14}
                               stroke="#10b981"
@@ -247,22 +255,27 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                             strokeDasharray="5 4"
                             strokeWidth={1.8}
                             label={{
-                              value: `Target >${targetSpec.powerLowerBand} kW (${targetSpec.powerBandMinRpm}–${targetSpec.powerBandMaxRpm})`,
+                              value: `Min ${targetSpec.powerLowerBand} kW (${
+                                targetSpec.powerBandMinRpm === targetSpec.powerBandMaxRpm
+                                  ? targetSpec.powerBandMinRpm
+                                  : `${targetSpec.powerBandMinRpm}–${targetSpec.powerBandMaxRpm}`
+                              })`,
                               position: 'insideTopLeft',
                               fontSize: 10,
                               fill: '#10b981',
                             }}
                           />
-                          {targetSpec.declaredMaxPower && (
+                          {targetSpec.powerUpperBand != null && (
                             <ReferenceLine
-                              y={targetSpec.declaredMaxPower}
-                              stroke="#059669"
-                              strokeDasharray="3 3"
+                              y={targetSpec.powerUpperBand}
+                              stroke="#dc2626"
+                              strokeDasharray="4 4"
+                              strokeWidth={1.6}
                               label={{
-                                value: `Declared ${targetSpec.declaredMaxPower} kW`,
+                                value: `Max ${targetSpec.powerUpperBand} kW`,
                                 position: 'insideBottomLeft',
                                 fontSize: 10,
-                                fill: '#059669',
+                                fill: '#dc2626',
                               }}
                             />
                           )}
@@ -273,10 +286,18 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                         <>
                           {!isColumn && (
                             <ReferenceArea
-                              x1={targetSpec.torqueBandMinRpm}
-                              x2={targetSpec.torqueBandMaxRpm}
+                              x1={
+                                targetSpec.torqueBandMinRpm === targetSpec.torqueBandMaxRpm
+                                  ? targetSpec.torqueBandMinRpm - 50
+                                  : targetSpec.torqueBandMinRpm
+                              }
+                              x2={
+                                targetSpec.torqueBandMinRpm === targetSpec.torqueBandMaxRpm
+                                  ? targetSpec.torqueBandMaxRpm + 50
+                                  : targetSpec.torqueBandMaxRpm
+                              }
                               y1={targetSpec.torqueLowerBand}
-                              y2={targetSpec.torqueUpperBand}
+                              {...(targetSpec.torqueUpperBand != null ? { y2: targetSpec.torqueUpperBand } : {})}
                               fill="#8b5cf6"
                               fillOpacity={0.13}
                               stroke="#8b5cf6"
@@ -289,22 +310,27 @@ export default function RpmCurvePanel({ reports, paramMeta, isDark, targetSpec, 
                             strokeDasharray="5 4"
                             strokeWidth={1.8}
                             label={{
-                              value: `Target >${targetSpec.torqueLowerBand} Nm (${targetSpec.torqueBandMinRpm}–${targetSpec.torqueBandMaxRpm})`,
+                              value: `Min ${targetSpec.torqueLowerBand} Nm (${
+                                targetSpec.torqueBandMinRpm === targetSpec.torqueBandMaxRpm
+                                  ? targetSpec.torqueBandMinRpm
+                                  : `${targetSpec.torqueBandMinRpm}–${targetSpec.torqueBandMaxRpm}`
+                              })`,
                               position: 'insideTopLeft',
                               fontSize: 10,
                               fill: '#8b5cf6',
                             }}
                           />
-                          {targetSpec.declaredMaxTorque && (
+                          {targetSpec.torqueUpperBand != null && (
                             <ReferenceLine
-                              y={targetSpec.declaredMaxTorque}
-                              stroke="#6d28d9"
-                              strokeDasharray="3 3"
+                              y={targetSpec.torqueUpperBand}
+                              stroke="#dc2626"
+                              strokeDasharray="4 4"
+                              strokeWidth={1.6}
                               label={{
-                                value: `Declared ${targetSpec.declaredMaxTorque} Nm`,
+                                value: `Max ${targetSpec.torqueUpperBand} Nm`,
                                 position: 'insideBottomLeft',
                                 fontSize: 10,
-                                fill: '#7c3aed',
+                                fill: '#dc2626',
                               }}
                             />
                           )}

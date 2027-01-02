@@ -54,13 +54,25 @@ const REPORT_ORDER_KEYS = [
   'atmPress',
 ];
 
+function formatRpmLabel(minRpm, maxRpm) {
+  return minRpm === maxRpm ? `${minRpm}` : `${minRpm}–${maxRpm}`;
+}
+
 function getTargetBadgeForParam(key, targetSpec) {
   if (!targetSpec) return null;
   if (key === 'power' || key === 'correctedPower') {
-    return `Target >${targetSpec.powerLowerBand} kW (${targetSpec.powerBandMinRpm}–${targetSpec.powerBandMaxRpm})`;
+    const band =
+      targetSpec.powerUpperBand != null
+        ? `${targetSpec.powerLowerBand}–${targetSpec.powerUpperBand} kW`
+        : `Min ≥${targetSpec.powerLowerBand} kW`;
+    return `Target ${band} (${formatRpmLabel(targetSpec.powerBandMinRpm, targetSpec.powerBandMaxRpm)})`;
   }
   if (key === 'torque' || key === 'correctedTorque') {
-    return `Target >${targetSpec.torqueLowerBand} Nm (${targetSpec.torqueBandMinRpm}–${targetSpec.torqueBandMaxRpm})`;
+    const band =
+      targetSpec.torqueUpperBand != null
+        ? `${targetSpec.torqueLowerBand}–${targetSpec.torqueUpperBand} Nm`
+        : `Min ≥${targetSpec.torqueLowerBand} Nm`;
+    return `Target ${band} (${formatRpmLabel(targetSpec.torqueBandMinRpm, targetSpec.torqueBandMaxRpm)})`;
   }
   if (key === 'exGasTemp') {
     return 'Limit <890 °C';
@@ -241,10 +253,18 @@ function ComparisonCard({
                     <>
                       {!isColumn && (
                         <ReferenceArea
-                          x1={targetSpec.powerBandMinRpm}
-                          x2={targetSpec.powerBandMaxRpm}
+                          x1={
+                            targetSpec.powerBandMinRpm === targetSpec.powerBandMaxRpm
+                              ? targetSpec.powerBandMinRpm - 50
+                              : targetSpec.powerBandMinRpm
+                          }
+                          x2={
+                            targetSpec.powerBandMinRpm === targetSpec.powerBandMaxRpm
+                              ? targetSpec.powerBandMaxRpm + 50
+                              : targetSpec.powerBandMaxRpm
+                          }
                           y1={targetSpec.powerLowerBand}
-                          y2={targetSpec.powerUpperBand}
+                          {...(targetSpec.powerUpperBand != null ? { y2: targetSpec.powerUpperBand } : {})}
                           fill="#10b981"
                           fillOpacity={0.14}
                           stroke="#10b981"
@@ -257,12 +277,26 @@ function ComparisonCard({
                         strokeDasharray="5 4"
                         strokeWidth={1.5}
                         label={{
-                          value: `Target >${targetSpec.powerLowerBand} kW`,
+                          value: `Min ${targetSpec.powerLowerBand} kW`,
                           position: 'insideTopLeft',
                           fontSize: 10,
                           fill: '#10b981',
                         }}
                       />
+                      {targetSpec.powerUpperBand != null && (
+                        <ReferenceLine
+                          y={targetSpec.powerUpperBand}
+                          stroke="#dc2626"
+                          strokeDasharray="5 4"
+                          strokeWidth={1.4}
+                          label={{
+                            value: `Max ${targetSpec.powerUpperBand} kW`,
+                            position: 'insideBottomLeft',
+                            fontSize: 10,
+                            fill: '#dc2626',
+                          }}
+                        />
+                      )}
                     </>
                   )}
 
@@ -270,10 +304,18 @@ function ComparisonCard({
                     <>
                       {!isColumn && (
                         <ReferenceArea
-                          x1={targetSpec.torqueBandMinRpm}
-                          x2={targetSpec.torqueBandMaxRpm}
+                          x1={
+                            targetSpec.torqueBandMinRpm === targetSpec.torqueBandMaxRpm
+                              ? targetSpec.torqueBandMinRpm - 50
+                              : targetSpec.torqueBandMinRpm
+                          }
+                          x2={
+                            targetSpec.torqueBandMinRpm === targetSpec.torqueBandMaxRpm
+                              ? targetSpec.torqueBandMaxRpm + 50
+                              : targetSpec.torqueBandMaxRpm
+                          }
                           y1={targetSpec.torqueLowerBand}
-                          y2={targetSpec.torqueUpperBand}
+                          {...(targetSpec.torqueUpperBand != null ? { y2: targetSpec.torqueUpperBand } : {})}
                           fill="#8b5cf6"
                           fillOpacity={0.13}
                           stroke="#8b5cf6"
@@ -286,12 +328,26 @@ function ComparisonCard({
                         strokeDasharray="5 4"
                         strokeWidth={1.5}
                         label={{
-                          value: `Target >${targetSpec.torqueLowerBand} Nm`,
+                          value: `Min ${targetSpec.torqueLowerBand} Nm`,
                           position: 'insideTopLeft',
                           fontSize: 10,
                           fill: '#8b5cf6',
                         }}
                       />
+                      {targetSpec.torqueUpperBand != null && (
+                        <ReferenceLine
+                          y={targetSpec.torqueUpperBand}
+                          stroke="#dc2626"
+                          strokeDasharray="5 4"
+                          strokeWidth={1.4}
+                          label={{
+                            value: `Max ${targetSpec.torqueUpperBand} Nm`,
+                            position: 'insideBottomLeft',
+                            fontSize: 10,
+                            fill: '#dc2626',
+                          }}
+                        />
+                      )}
                     </>
                   )}
 
@@ -501,16 +557,26 @@ export default function AllParametersGrid({
             className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#0072CE] transition hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
           >
             <Target className="h-3.5 w-3.5" />
-            Code {targetSpec?.engineCode || '202'} Targets
+            Variant {targetSpec?.engineCode || '202'} Targets
           </button>
         </div>
       </div>
 
       <p className="px-1 text-xs text-slate-500 dark:text-slate-400">
         Comparing <strong>{reports.length}</strong> weekly run(s) for{' '}
-        <strong>{selectedMachineLabel}</strong> (Code <strong>{targetSpec?.engineCode || '202'}</strong>: Power target{' '}
-        <strong>&gt;{targetSpec?.powerLowerBand} kW</strong> @ {targetSpec?.powerBandMinRpm}–{targetSpec?.powerBandMaxRpm} RPM, Torque target{' '}
-        <strong>&gt;{targetSpec?.torqueLowerBand} N·m</strong> @ {targetSpec?.torqueBandMinRpm}–{targetSpec?.torqueBandMaxRpm} RPM).
+        <strong>{selectedMachineLabel}</strong> (Variant <strong>{targetSpec?.engineCode || '202'}</strong>: Power{' '}
+        <strong>
+          {targetSpec?.powerUpperBand != null
+            ? `${targetSpec.powerLowerBand}–${targetSpec.powerUpperBand} kW`
+            : `Min ≥${targetSpec?.powerLowerBand} kW`}
+        </strong>{' '}
+        @ {formatRpmLabel(targetSpec?.powerBandMinRpm, targetSpec?.powerBandMaxRpm)} RPM, Torque{' '}
+        <strong>
+          {targetSpec?.torqueUpperBand != null
+            ? `${targetSpec.torqueLowerBand}–${targetSpec.torqueUpperBand} N·m`
+            : `Min ≥${targetSpec?.torqueLowerBand} N·m`}
+        </strong>{' '}
+        @ {formatRpmLabel(targetSpec?.torqueBandMinRpm, targetSpec?.torqueBandMaxRpm)} RPM).
       </p>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
